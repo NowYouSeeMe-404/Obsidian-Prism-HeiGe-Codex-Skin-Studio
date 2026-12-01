@@ -56,7 +56,7 @@ export async function createPrismService({ stateDir, allowedRoots = [], translat
   const directory = resolve(stateDir); await mkdir(directory, { recursive: true, mode: 0o700 });
   if ((await lstat(directory)).isSymbolicLink()) throw new Error('State directory cannot be a symlink');
   const statePath = join(directory, 'state.json'); let state = initial();
-  try { if ((await lstat(statePath)).isSymbolicLink()) throw new Error('State cannot be a symlink'); const data = await readFile(statePath, 'utf8'); if (data.length > 2097152) throw new Error('State too large'); state = validateState(JSON.parse(data)); } catch (e) { if (e.code !== 'ENOENT') throw new Error('Cannot load valid Prism state'); }
+  try { if ((await lstat(statePath)).isSymbolicLink()) throw new Error('State cannot be a symlink'); const data = (await readFile(statePath, 'utf8')).replace(/^\uFEFF/, ''); if (data.length > 2097152) throw new Error('State too large'); state = validateState(JSON.parse(data)); } catch (e) { if (e.code !== 'ENOENT') throw new Error('Cannot load valid Prism state'); }
   const files = await createFileRegistry(allowedRoots); const translation = createTranslation(translationFetch);
   let wallpaper = { enabled: false, type: null, fileId: null }; let closed = false; let pending = Promise.resolve();
   async function persist(next) {

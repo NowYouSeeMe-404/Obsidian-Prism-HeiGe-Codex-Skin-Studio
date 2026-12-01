@@ -20,7 +20,7 @@ if ($Theme) {
         $cfgObj.config.theme=$Theme
         if ($null -eq $cfgObj.config.glowIntensity -or $cfgObj.config.glowIntensity -lt 0.78) {$cfgObj.config.glowIntensity=0.78}
         if (!$cfgObj.config.mascotSpec -or $cfgObj.config.mascotSpec -eq 'crab') {$cfgObj.config.mascotSpec='quad'}
-        $cfgObj | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $stateFile -Encoding UTF8
+        [IO.File]::WriteAllText($stateFile, ($cfgObj | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
       }
     } catch {}
   }
