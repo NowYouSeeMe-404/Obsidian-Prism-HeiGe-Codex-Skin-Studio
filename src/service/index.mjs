@@ -6,8 +6,8 @@ import { createTranslation } from './translation.mjs';
 import { validateUsage, recordUsage, historyUsage } from './usage.mjs';
 import { replaceStateFile } from './persistence.mjs';
 
-const DEFAULTS = Object.freeze({ theme: 'system', locale: 'en', scene: 'default', motion: true, mascot: true, promptHelper: true, studio: true,
-  modelPicker: '2d', effortSlider: true, telemetry: true, glow: true, glowIntensity: 0.5, mascotSpec: 'crab', habitat: true, habitatMode: 'auto', partitions: true,
+const DEFAULTS = Object.freeze({ theme: 'fanren', locale: 'en', scene: 'default', motion: true, mascot: true, promptHelper: true, studio: true,
+  modelPicker: '2d', effortSlider: true, telemetry: true, glow: true, glowIntensity: 0.78, mascotSpec: 'quad', habitat: true, habitatMode: 'auto', partitions: true,
   translationMode: 'off', codeFont: 'default', cornerRadius: 'balanced', followSystem: true, language: 'en' });
 const ENUMS = {
   theme: ['system', 'light', 'dark', 'obsidian', 'warm', 'crystal', 'alabaster', 'fanren', 'prism', 'dawn', 'midnight'],

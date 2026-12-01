@@ -1,4 +1,4 @@
-param([string]$NodePath='', [string]$CodexPath='', [int]$Port=9341, [switch]$Foreground)
+param([string]$NodePath='', [string]$CodexPath='', [int]$Port=9341, [string]$Theme='', [switch]$Foreground)
 $ErrorActionPreference='Stop'
 $state=Join-Path $env:LOCALAPPDATA 'CodexPrismFull'
 $runner=Join-Path $PSScriptRoot 'run.mjs'
@@ -10,6 +10,20 @@ if (Test-Path $lockPath) {
   $existing=Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$lock.pid)" -ErrorAction SilentlyContinue
   if ($existing -and $existing.CommandLine -like '*run.mjs*' -and $existing.CommandLine.Contains($state)) {Write-Host "Prism already running (PID $($lock.pid))."; exit 0}
   throw 'Prism lock exists but its owner could not be verified. Inspect the private state directory before removing a stale lock.'
+}
+if ($Theme) {
+  $stateFile=Join-Path $state 'state.json'
+  if (Test-Path -LiteralPath $stateFile) {
+    try {
+      $cfgObj=Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
+      if ($cfgObj.config) {
+        $cfgObj.config.theme=$Theme
+        if ($null -eq $cfgObj.config.glowIntensity -or $cfgObj.config.glowIntensity -lt 0.78) {$cfgObj.config.glowIntensity=0.78}
+        if (!$cfgObj.config.mascotSpec -or $cfgObj.config.mascotSpec -eq 'crab') {$cfgObj.config.mascotSpec='quad'}
+        $cfgObj | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $stateFile -Encoding UTF8
+      }
+    } catch {}
+  }
 }
 $common=Join-Path $env:USERPROFILE '.codex\heige-codex-skin-studio\scripts\windows\lib\common.ps1'
 $app=$null

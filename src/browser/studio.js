@@ -2,8 +2,8 @@
   if (!host || typeof service !== 'function') throw new TypeError('Studio requires host and service adapters');
   const doc = root.document, key = '__codexPrismStudio';
   root[key]?.dispose?.();
-  let cfg = { studio: true, promptHelper: true, translationMode: 'off', theme: 'system', locale: 'en', motion: true, mascot: true, mascotSpec: 'crab', habitat: true,
-    habitatMode: 'auto', modelPicker: '2d', glowIntensity: .5, ...config };
+  let cfg = { studio: true, promptHelper: true, translationMode: 'off', theme: 'fanren', locale: 'en', motion: true, mascot: true, mascotSpec: 'quad', habitat: true,
+    habitatMode: 'auto', modelPicker: '2d', glowIntensity: .78, ...config };
   let collectLabels = true, disposed = false, opened = false, revision = 0, selectedPartition = '', error = null;
   let partitions = { items: [], assignments: {} }, history = [], telemetry = {}, model = {}, fileGeneration = 0;
   let wall = null, wallpaperURL = null, fileURL = null, reader = null, unsubscribe = null, selectedText = '';
@@ -276,6 +276,11 @@
   const wallpaper = section('Optional wallpaper · off by default', '可选壁纸 · 默认关闭');
   const wallInput = node('input', null, wallpaper); wallInput.type = 'file'; wallInput.accept = 'image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime'; wallInput.setAttribute('aria-label', 'Choose wallpaper');
   function clearWallpaper() { wall?.remove(); wall = null; if (wallpaperURL) root.URL.revokeObjectURL(wallpaperURL); wallpaperURL = null; }
+  function presetWallpaperActive() {
+    if (cfg.theme !== 'fanren') return false;
+    const value = root.getComputedStyle?.(doc.documentElement)?.getPropertyValue('--cpv-fanren-bg') || '';
+    return value.trim().startsWith('url(');
+  }
   listen(wallInput, 'change', () => {
     try {
       const file = wallInput.files?.[0]; if (!file) return;
@@ -285,7 +290,10 @@
       if (mediaType(file) === 'video') { wall.muted = true; wall.loop = true; wall.autoplay = cfg.motion !== false; wall.playsInline = true; }
     } catch (e) { fail(e); }
   });
-  action(en('Disable wallpaper', '关闭壁纸'), clearWallpaper, wallpaper);
+  action(en('Disable wallpaper', '关闭壁纸'), async () => {
+    clearWallpaper();
+    if (cfg.theme === 'fanren') await patch({ theme: 'obsidian' });
+  }, wallpaper);
   const portable = section('Settings transfer', '设置迁移');
   action(en('Export settings', '导出设置'), async () => {
     const data = await invoke('config.export'); if (disposed) return;
@@ -338,7 +346,7 @@
     open: () => setOpen(true), close: () => setOpen(false), refresh, viewFile,
     update(next = {}) { if (disposed) return; const wasEnabled = cfg.studio !== false; cfg = { ...cfg, ...next }; syncFields(); renderStats();
       if (cfg.studio === false) { setOpen(false); pause(); } else { resume(); if (!wasEnabled) refresh().catch(fail); } launch.hidden = cfg.studio === false; },
-    status: () => ({ disposed, open: opened, error, wallpaper: !!wall, selectedPartition, samples: history.length,
+    status: () => ({ disposed, open: opened, error, wallpaper: !!wall || presetWallpaperActive(), selectedPartition, samples: history.length,
       contextUsed: telemetry.tokenUsage?.last?.totalTokens ?? null, contextLimit: telemetry.tokenUsage?.modelContextWindow ?? null }),
     dispose() { if (disposed) return; disposed = true; revision++; unsubscribe?.(); for (const off of [...listeners.splice(0), ...threadListeners.splice(0)]) off(); releaseFile(); clearWallpaper();
       host.filterThreads?.(null); panel.remove(); launch.remove(); selectedText = ''; apiKey.value = ''; if (root[key] === api) delete root[key]; },

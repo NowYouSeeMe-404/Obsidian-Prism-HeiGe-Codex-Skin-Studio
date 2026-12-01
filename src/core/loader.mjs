@@ -78,7 +78,7 @@ function install(payload, factories, runVendors) {
     message.ok ? item.resolve(message.value) : item.reject(new Error(message.error || 'Prism service failed'));
   };
   function configForEngines(config) {
-    return { ...config, mascots: config.mascot === false ? false : config.mascotSpec || 'crab',
+    return { ...config, mascots: config.mascot === false ? false : config.mascotSpec || 'quad',
       motion: config.motion === false ? 'off' : config.motion,
       ambientBreathing: config.ambientBreathing !== false,
       habitat: config.habitat === false ? false : config.habitatMode || 'auto',
