@@ -6,10 +6,13 @@ if ($Port -lt 1024 -or $Port -gt 65535) {throw 'Invalid debugging port'}
 # Do this before opening log files: a second launch must not truncate a live daemon's logs.
 $lockPath=Join-Path $state 'daemon.lock'
 if (Test-Path $lockPath) {
-  $lock=Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json
-  $existing=Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$lock.pid)" -ErrorAction SilentlyContinue
+  $lock=$null
+  try {$lock=Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json} catch {}
+  $existing=$null
+  if ($lock -and $lock.pid) {$existing=Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$lock.pid)" -ErrorAction SilentlyContinue}
   if ($existing -and $existing.CommandLine -like '*run.mjs*' -and $existing.CommandLine.Contains($state)) {Write-Host "Prism already running (PID $($lock.pid))."; exit 0}
-  throw 'Prism lock exists but its owner could not be verified. Inspect the private state directory before removing a stale lock.'
+  if (!$existing) {Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue}
+  else {throw 'Prism lock exists and belongs to another live process. Inspect the private state directory before removing it.'}
 }
 if ($Theme) {
   $stateFile=Join-Path $state 'state.json'
@@ -66,13 +69,21 @@ $userSid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 if ($LASTEXITCODE -ne 0) {throw 'Could not restrict Prism state directory ACL'}
 $ready=Test-PrismEndpoint
 if (!$ready) {
+  # If Codex is already running without CDP, close it first so the relaunched instance binds the debugging port.
+  if (Get-Process -Name 'ChatGPT' -ErrorAction SilentlyContinue) {
+    Stop-Process -Name 'ChatGPT' -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+  }
   if ($app) {Start-CodexWithCdp -AppInfo $app -Port $Port}
   else {
     if (!$CodexPath -or !(Test-Path $CodexPath)) {throw 'Pass -CodexPath with the installed ChatGPT.exe or Codex.exe path.'}
     Start-Process -FilePath $CodexPath -ArgumentList @("--remote-debugging-port=$Port",'--remote-debugging-address=127.0.0.1')
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
   }
-  $ready=Test-PrismEndpoint
+  for ($i=0; $i -lt 10 -and !$ready; $i++) {
+    $ready=Test-PrismEndpoint
+    if (!$ready) {Start-Sleep -Seconds 1}
+  }
   if (!$ready) {throw 'Codex debugging endpoint unavailable. Exit Codex fully, then run this launcher again.'}
 }
 if ($Foreground) {& $NodePath $runner start --port $Port --state $state; exit $LASTEXITCODE}
