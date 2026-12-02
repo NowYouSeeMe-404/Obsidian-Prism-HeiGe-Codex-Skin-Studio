@@ -5,11 +5,15 @@ $runner=Join-Path $PSScriptRoot 'run.mjs'
 if ($Port -lt 1024 -or $Port -gt 65535) {throw 'Invalid debugging port'}
 # Do this before opening log files: a second launch must not truncate a live daemon's logs.
 $lockPath=Join-Path $state 'daemon.lock'
+$alreadyRunning=$false
 if (Test-Path $lockPath) {
-  $lock=Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json
-  $existing=Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$lock.pid)" -ErrorAction SilentlyContinue
-  if ($existing -and $existing.CommandLine -like '*run.mjs*' -and $existing.CommandLine.Contains($state)) {Write-Host "Prism already running (PID $($lock.pid))."; exit 0}
-  throw 'Prism lock exists but its owner could not be verified. Inspect the private state directory before removing a stale lock.'
+  $lock=$null
+  try {$lock=Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json} catch {}
+  $existing=$null
+  if ($lock -and $lock.pid) {$existing=Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$lock.pid)" -ErrorAction SilentlyContinue}
+  if ($existing -and $existing.CommandLine -like '*run.mjs*' -and $existing.CommandLine.Contains($state)) {$alreadyRunning=$true}
+  elseif (!$existing) {Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue}
+  else {throw 'Prism lock exists and belongs to another live process.'}
 }
 if ($Theme) {
   $stateFile=Join-Path $state 'state.json'
@@ -75,6 +79,7 @@ if (!$ready) {
   $ready=Test-PrismEndpoint
   if (!$ready) {throw 'Codex debugging endpoint unavailable. Exit Codex fully, then run this launcher again.'}
 }
+if ($alreadyRunning) {Write-Host "Prism already running (PID $($lock.pid))."; exit 0}
 if ($Foreground) {& $NodePath $runner start --port $Port --state $state; exit $LASTEXITCODE}
 $daemonArgs='"{0}" start --port {1} --state "{2}"' -f $runner,$Port,$state
 $process=Start-Process -FilePath $NodePath -ArgumentList $daemonArgs -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'daemon.out.log') -RedirectStandardError (Join-Path $state 'daemon.error.log') -PassThru
