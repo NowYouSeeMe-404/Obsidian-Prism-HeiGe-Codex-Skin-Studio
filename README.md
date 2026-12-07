@@ -1,8 +1,8 @@
-# Obsidian Prism × HeiGe Codex Skin Studio (凡人修仙传 · 韩立青竹剑 4K)
+# Obsidian Prism for Codex Desktop
 
-Reversible Windows Codex Desktop adaptation of [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism) (upstream `v1.0.9-beta.2` at `bf64fdc9ced2e485b60816e334601a565e1e144b`) integrated with the **HeiGe Codex Skin Studio** **「凡人修仙传 · 韩立青竹剑 4K」** theme.
+Reversible Windows Codex Desktop adaptation of [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism) (upstream `v1.0.9-beta.9` at `e9c528f54a6511e625d9781b1ab0a2849725ab94`) integrated with the **HeiGe Codex Skin Studio** **「凡人修仙传 · 韩立青竹剑 4K」** theme.
 
-将 **Obsidian Prism** 完整移植至 Windows Codex Desktop，并原生整合 **HeiGe Codex Skin Studio** 的 **「凡人修仙传 · 韩立青竹剑 4K」** 主题——两套体验无缝共存，支持一键切换配色与一键无损还原。
+将 **Obsidian Prism** 的视觉引擎与可适配功能移植至 Windows Codex Desktop，支持一键切换配色与一键还原。当前用户默认采用无壁纸黑曜主题；凡人 4K 仅作为可选主题保留。具体宿主差异见能力清单，不宣称所有 Antigravity 原生功能完全等价。
 
 ## Features / 核心特性
 
@@ -33,6 +33,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\restore.ps1
 ```
 
 - Settings and runtime state live in `%LOCALAPPDATA%\CodexPrismFull`.
+- Current user preference: **Obsidian, no wallpaper**. Selecting the optional FanRen 4K preset explicitly enables its embedded image; **Disable wallpaper** returns that preset to Obsidian.
 - Click **Prism** (bottom-right) to switch between `FanRen 4K` and the four Obsidian Prism palettes, adjust glow intensity, companions, habitat, or model display mode.
 - Click **Prism models** for the 2D Periodic Table / 3D WebGL Keyboard and Starfield Reasoning Slider.
 

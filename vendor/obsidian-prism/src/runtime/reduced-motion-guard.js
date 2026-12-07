@@ -55,6 +55,11 @@
     return readRootAttr(de, MOTION_ATTR, 'agCsMotion') === 'off';
   }
 
+  function isBatterySaving(doc) {
+    const de = doc && doc.documentElement;
+    return readRootAttr(de, 'data-ag-cs-battery-saving', 'agCsBatterySaving') === '1';
+  }
+
   function isIgnoringReducedMotion(doc) {
     const de = doc && doc.documentElement;
     return readRootAttr(de, IGNORE_ATTR, 'agCsIgnoreRm') === '1';
@@ -83,7 +88,7 @@
   function isReducedMotion(docOverride, winOverride) {
     const doc = resolveDoc(docOverride, winOverride);
     const win = resolveWin(winOverride, doc);
-    if (isMotionLevelOff(doc)) return true;
+    if (isMotionLevelOff(doc) || isBatterySaving(doc)) return true;
     if (isIgnoringReducedMotion(doc)) return false;
     return querySystemReducedMotion(win);
   }
@@ -91,6 +96,7 @@
   function dispatchChangeEvent(win, doc, enabled) {
     const detail = {
       ignoreReducedMotion: enabled,
+      batterySaving: isBatterySaving(doc),
       reduced: isReducedMotion(doc, win),
     };
     const targets = [];
@@ -136,6 +142,12 @@
     return enabled;
   }
 
+  function notifyChange(docOverride, winOverride) {
+    const doc = resolveDoc(docOverride, winOverride);
+    const win = resolveWin(winOverride, doc);
+    dispatchChangeEvent(win, doc, isIgnoringReducedMotion(doc));
+  }
+
   function dispose(docOverride, winOverride) {
     const doc = resolveDoc(docOverride, winOverride);
     const de = doc && doc.documentElement;
@@ -152,10 +164,12 @@
     MOTION_ATTR,
     EVENT_NAME,
     isMotionLevelOff,
+    isBatterySaving,
     isIgnoringReducedMotion,
     querySystemReducedMotion,
     isReducedMotion,
     applyIgnoreReducedMotion,
+    notifyChange,
     dispose,
   };
 });

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   INSTALL_MANIFEST_FILENAME,
   buildInstallManifest,
+  isPeriodic3dSourcePath,
   shouldExcludeSyncRelPath,
 } from '../src/platform/install-manifest.cjs';
 
@@ -16,6 +17,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+const { createFreshInstallConfig } = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 
 const VALIDATORS = { ...cdp.VALIDATORS };
 
@@ -31,6 +33,7 @@ function collectRegistryChannelFiles(channelId) {
   if (!ch || !Array.isArray(ch.files)) return [];
   const entries = [];
   for (const rel of ch.files) {
+    if (shouldExcludeSyncRelPath(rel)) continue;
     const abs = path.join(ROOT_DIR, ...rel.split('/'));
     if (!fs.existsSync(abs)) continue;
     try {
@@ -64,6 +67,14 @@ function createManifest() {
 function resolveActiveConfigFile(configPath) {
   if (configPath) return configPath;
   return path.join(ROOT_DIR, 'config.example.json');
+}
+
+function resolveActiveConfigPayload(configPath = null) {
+  if (Buffer.isBuffer(configPath)) return configPath;
+  if (typeof configPath === 'string' && configPath.trim()) {
+    return fs.readFileSync(path.resolve(configPath.trim()));
+  }
+  return Buffer.from(JSON.stringify(createFreshInstallConfig(), null, 2) + '\n', 'utf8');
 }
 
 // --- Pure Node PNG + Multi-Size ICO + Apple ICNS generator (4-Color Prismatic Star on Obsidian Badge) ---
@@ -236,7 +247,7 @@ function collectOptionalOmniTopEntries() {
   return entries;
 }
 
-function collectNativePluginEntries(activeConfigFile) {
+function collectNativePluginEntries(activeConfigOrPath) {
   const entries = [];
   const seen = new Set();
   const pushEntry = (zipRel, fileBuf) => {
@@ -255,11 +266,17 @@ function collectNativePluginEntries(activeConfigFile) {
     } catch {}
   }
 
-  if (activeConfigFile && fs.existsSync(activeConfigFile)) {
-    try {
-      pushEntry('native-plugin/config.json', fs.readFileSync(activeConfigFile));
-    } catch {}
-  }
+  try {
+    let cfgBuf = null;
+    if (Buffer.isBuffer(activeConfigOrPath)) {
+      cfgBuf = activeConfigOrPath;
+    } else if (typeof activeConfigOrPath === 'string' && activeConfigOrPath.trim()) {
+      if (fs.existsSync(activeConfigOrPath)) cfgBuf = fs.readFileSync(activeConfigOrPath);
+    } else {
+      cfgBuf = resolveActiveConfigPayload(null);
+    }
+    if (cfgBuf) pushEntry('native-plugin/config.json', cfgBuf);
+  } catch {}
 
   const walkSubDir = (subRel) => {
     const absDir = path.join(ROOT_DIR, subRel);
@@ -393,11 +410,13 @@ function buildIcns() {
 }
 
 function buildZip(entries) {
+  // The AGY archive also uses this writer. DLC ZIPs use bare payload names.
+  const shippable = entries.filter(({ name }) => !isPeriodic3dSourcePath(name.replace(/^native-plugin[/\\]/, '')));
   const localParts = [];
   const centralParts = [];
   let offset = 0;
 
-  for (const entry of entries) {
+  for (const entry of shippable) {
     const nameBuf = Buffer.from(entry.name.replace(/\\/g, '/'), 'utf8');
     const rawBuf = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, 'utf8');
     const compBuf = zlib.deflateRawSync(rawBuf, { level: 9 });
@@ -446,8 +465,8 @@ function buildZip(entries) {
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
   eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt16LE(shippable.length, 8);
+  eocd.writeUInt16LE(shippable.length, 10);
   eocd.writeUInt32LE(centralSize, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20);
@@ -461,6 +480,7 @@ export {
   VALIDATORS,
   createManifest,
   resolveActiveConfigFile,
+  resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectOptionalSidebarTopEntries,
   collectOptionalThoughtTopEntries,

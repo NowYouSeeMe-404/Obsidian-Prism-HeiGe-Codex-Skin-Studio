@@ -440,6 +440,14 @@ test('v1.0.7-beta.2 Task 3 (PR #23 hardening): syncHostAnimatedIcons detects Rea
   sb.window = sb;
   sb.globalThis = sb;
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+  sb.__agAnimatedIcons = {
+    ...sb.__agAnimatedIcons,
+    renderIcon(name, opts) {
+      renderCount += 1;
+      return `<path data-icon="${name}" data-size="${opts?.size || 15}"/>`;
+    },
+  };
   vm.runInNewContext(uiSrc, sb);
   assert.equal(typeof sb.__agCsUiMain, 'function', 'ui-runtime must expose __agCsUiMain factory');
   sb.__agCsUiMain({ motionLevel: 'ultra' });

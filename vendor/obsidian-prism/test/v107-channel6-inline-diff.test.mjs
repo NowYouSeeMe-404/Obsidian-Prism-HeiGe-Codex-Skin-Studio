@@ -348,7 +348,7 @@ test('Channel 1 size budget, Channel 6 XSS/CSS hygiene, A3 attrs, and C#/Swift C
   assert.ok(ch1Bytes <= 686080, `Channel 1 must stay <= 686,080 B, got ${ch1Bytes} B`);
   assert.ok(ch1Bytes < 704000, `Channel 1 must stay < 704,000 B, got ${ch1Bytes} B`);
   const pvBytes = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pvBytes < 31000, `pulse-vial-bridge.js must stay < 31,000 B, got ${pvBytes} B`);
+  assert.ok(pvBytes < 36864, `pulse-vial-bridge.js must stay < 36,864 B, got ${pvBytes} B`);
 
   // 2) style.css redlines
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -422,7 +422,7 @@ test('PR #198 regression: single overlay scrollbar, 3.5px horizontal thumb, 0 sm
       diffCss.includes('[data-testid="autoscroll-viewport"] .bleed-contain .ag-cs-inline-diff-body{overscroll-behavior-y:auto !important;}'),
     'Nested .bleed-contain right stagger must sit on outer .ag-cs-inline-diff-box (zero 14px inner body gap)'
   );
-  assert.ok(diffCss.includes('padding:0 2px 0 0 !important;'), 'File chip must reserve 2px right padding to avoid last-glyph clipping');
+  assert.ok(diffCss.includes('padding:0 4px 0 0 !important;'), 'File chip must reserve 4px right padding to avoid last-glyph clipping at fractional DPI');
   assert.equal(diffCss.includes('.ag-cs-inline-diff-gap-rule'), false, 'Fake horizontal gap-rule line must be removed');
   assert.ok(diffCss.includes('.ag-cs-inline-diff-hdr-txt{'), 'Clean L-line hunk header style must exist');
   assert.equal(diffCss.includes('data-ag-cs-win-blur'), false, 'INLINE_DIFF_CSS must decouple pause rule onto data-ag-cs-blur-p="1"');

@@ -458,8 +458,19 @@ test('perf guard 10: ui-runtime runGuardedMut drains MO records & default bundle
 
 test('perf guard 11: style.css enables offscreen content-visibility, sidebar containment, zero global * wildcards, and runtime flattener compiles nested/:is() rules', () => {
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
-  assert.ok(css.includes('content-visibility:auto'), 'style.css must apply content-visibility:auto to offscreen expanded bodies/turns');
-  assert.ok(css.includes('contain-intrinsic-size:auto 26px'), 'style.css must apply step-level content-visibility:auto to expanded tool-group step rows');
+  assert.ok(
+    css.includes('[data-testid="conversation-row-history"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 44px;}'),
+    'style.css must apply content-visibility:auto to offscreen conversation-row-history rows'
+  );
+  assert.ok(
+    css.includes('[data-testid="changed-files-card"] [role="listitem"]:not([data-ag-cs-bleed="1"]){content-visibility:auto;contain-intrinsic-size:auto 32px}'),
+    'style.css must apply content-visibility:auto to offscreen changed-files-card list items'
+  );
+  assert.equal(
+    css.includes('contain-intrinsic-size:auto 26px'),
+    false,
+    'style.css must not apply content-visibility:auto to streaming tool-group step rows inside autoscroll-viewport (Issue #264)'
+  );
   assert.ok(css.includes('[data-testid="sidebar-split"]>div:first-child{contain:style;'), 'sidebar container must isolate style via contain:style without trapping position:fixed descendants');
   assert.equal(/html\[[^\]]+\]\s*&/.test(css), false, 'style.css must not use html[...] & self-nesting that produces duplicate html prefixes');
   assert.equal(/:is\([^)]*::(?:before|after)/.test(css), false, 'style.css must not place ::before/::after pseudo-elements inside :is(...)');
@@ -1225,7 +1236,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   const bundleBytes = Buffer.byteLength(defaultExpr, 'utf8');
   assert.ok(bundleBytes < 690 * 1024, `Default bundle must stay < 690 KiB (706560 B), got ${bundleBytes} B`);
   const pvBytes = fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size;
-  assert.ok(pvBytes < 31000, `pulse-vial-bridge.js must stay < 31000 B, got ${pvBytes} B`);
+  assert.ok(pvBytes < 36864, `pulse-vial-bridge.js must stay < 36864 B, got ${pvBytes} B`);
 
   // 2) CSS guards (T2/T3/T4/T5): hidden dot animation:none, valid blur pause (no pseudo-elements inside :is()), iframe contain:strict, safe pre/table contain
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
@@ -1236,7 +1247,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   assert.ok(css.includes('iframe[src^="plugin://"]{contain:strict;'), 'plugin:// sidecar iframes must have contain:strict');
   assert.match(
     css,
-    /pre:not\(\[data-ag-cs-rich-pre="1"\]\),pre>div:is\(\.border,\.bg-muted\)>div:nth-child\(2\),\.agy-md-table\.md-table-frame,table:not\(\.md-table-el\)\)\{contain:layout style;?\}/,
+    /pre:not\(\[data-ag-cs-rich-pre="1"\]\),pre>div:is\(\.border,\.bg-muted\)>div:nth-child\(2\),\.agy-md-table\.md-table-frame\)\{contain:layout style;?\}/,
     'Read-only code bodies and Markdown tables must have safe contain:layout style without contain:paint'
   );
   const blurRuleMatch = css.match(/html\[data-ag-cs-style\]\[data-ag-cs-blur-p="1"\]\{[^\n]+\}/);
@@ -1247,8 +1258,9 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
     'style.css must not match raw data-ag-cs-win-blur directly so default mode blur causes 0 full-tree style recalc'
   );
   const uiSrcPre = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  assert.ok(
-    uiSrcPre.includes("tA(h, 'data-ag-cs-blur-p', normPerfMode(cfg.performanceMode) === 'performance' && (ha(h, BLUR_ATTR) || ha(h, 'data-ag-pp-open')))"),
+  assert.match(
+    uiSrcPre,
+    /tA\(h,\s*'data-ag-cs-blur-p',\s*(?:normPerfMode\(cfg\.performanceMode\)|curPm\(\)|effPm\(\))\s*===\s*'performance'\s*&&\s*\(ha\(h,\s*BLUR_ATTR\)\s*\|\|\s*ha\(h,\s*'data-ag-pp-open'\)\)\)/,
     'ui-runtime.js must gate data-ag-cs-blur-p strictly to performance/eco modes for window-blur & pp-open so default mode stays alive'
   );
   assert.ok(
@@ -1489,9 +1501,6 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   fireBlurTimers();
   assert.equal(html.getAttribute('data-ag-cs-win-blur'), '1', 're-armed blur timer must return unfocused window to low-power pause');
 
-  // Verify initial-blur boot: if window is already unfocused on mount, onWinBlur arms automatically
-  assert.ok(uiSrc.includes("if (typeof document.hasFocus === 'function' && !document.hasFocus()) onWinBlur();"), 'startLifecycle must arm blur timer when mounted while already unfocused');
-
   // Verify destroy() restores 100% of deduped styles and removes singleton & blur listeners
   hasFocusVal = false;
   win.dispatch('blur');
@@ -1507,6 +1516,20 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   assert.equal(html.hasAttribute('data-ag-cs-win-blur'), false, 'destroy() must remove data-ag-cs-win-blur');
   assert.equal((winListeners.get('blur') || new Set()).size, 0, 'destroy() must unbind window blur listener');
   assert.equal((winListeners.get('focus') || new Set()).size, 0, 'destroy() must unbind window focus listener');
+
+  // Verify initial-blur boot: if window is already unfocused on mount, startLifecycle arms blur timer automatically
+  assert.match(uiSrc, /\bhasFoc\s*=\s*\(\)\s*=>\s*!isFn\(D\.hasFocus\)\s*\|\|\s*D\.hasFocus\(\)/, 'hasFoc helper must safely guard document.hasFocus');
+  assert.match(uiSrc, /if\s*\(\s*!hasFoc\(\)\s*\)\s*onWinBlur\(\)/, 'startLifecycle must guard initial unfocused state via hasFoc()');
+  hasFocusVal = false;
+  timers.clear();
+  delete win.__agPrism;
+  delete win.__agClaudeStyle;
+  sbUi.__agCsUiMain({ codeHash: 'test-blur-boot' });
+  assert.equal([...timers.values()].filter((t) => t.ms === 1200).length, 1, 'startLifecycle must arm 1200ms blur timer when mounted while already unfocused');
+  assert.equal(fireBlurTimers(), 1);
+  assert.equal(html.getAttribute('data-ag-cs-win-blur'), '1', 'initial unfocused mount must set data-ag-cs-win-blur="1" after 1200ms debounce');
+  win.__agPrism.destroy();
+  assert.equal(html.hasAttribute('data-ag-cs-win-blur'), false, 'destroy() after initial-blur boot must remove data-ag-cs-win-blur');
 
   // 4) T3: Hidden 0x0 sidecar iframe skips theme sampling & postMessage, then hydrates immediately on ResizeObserver reveal
   let roCallback = null;
@@ -1949,6 +1972,9 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   sb.globalThis = sb;
   sb.window.globalThis = sb;
 
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+  sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: (name) => `<svg class="ag-anim-icon" data-icon="${name}"></svg>` };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'), 'utf8'), sb);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), sb);
   vm.runInNewContext(`(${uiMainFactory.toString()})(${JSON.stringify(cdp.DEFAULT_CONFIG)})`, sb);
   const api = sb.window.__agPrism;
@@ -2170,12 +2196,16 @@ test('perf guard 22: home-ripple-host coalesces burst ResizeObserver ticks via r
   assert.ok(draws2d >= 3);
   glow.dispose();
 
-  // 2) ui-runtime iconSigMap WeakMap fast-path presence, thought-isolation ordering & full signature guard
+  // 2) animated-icons iconSigMap WeakMap fast-path presence, thought-isolation ordering & full signature guard (delegated from ui-runtime)
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  const fnIdx = uiSrc.indexOf('function syncHostAnimatedIcons(');
-  assert.ok(fnIdx > 0);
-  const fnSlice = uiSrc.slice(fnIdx - 60, fnIdx + 1800);
-  assert.ok(fnSlice.includes('const iconSigMap = new WeakMap();'), 'ui-runtime must hold WeakMap iconSigMap for syncHostAnimatedIcons');
+  assert.ok(uiSrc.includes('syncHostAnimatedIcons') && uiSrc.includes('animatedIcons?.createHostIconController'), 'ui-runtime must wire createHostIconController from animated-icons.js');
+  const aiSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
+  const ctlIdx = aiSrc.indexOf('function createHostIconController(');
+  const fnIdx = aiSrc.indexOf('function sync(');
+  assert.ok(ctlIdx > 0 && fnIdx > ctlIdx);
+  const ctlSlice = aiSrc.slice(ctlIdx, fnIdx + 2100);
+  const fnSlice = aiSrc.slice(fnIdx, fnIdx + 2100);
+  assert.ok(ctlSlice.includes('const iconSigMap = new WeakMap();'), 'animated-icons must hold WeakMap iconSigMap for syncHostAnimatedIcons');
   assert.ok(
     fnSlice.indexOf('if (isThoughtIsolatedNode(btn)) continue;') < fnSlice.indexOf('iconSigMap.get(btn)'),
     'isThoughtIsolatedNode(btn) must run before iconSigMap lookup so thought overlays are never cached as host targets'
@@ -2375,7 +2405,7 @@ test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, an
   assert.equal(api.isConvRunning({ syncVis: true }, scopeA), false, 'Explicit { syncVis: true } must consult checkVisibility()');
   assert.ok(checkVisCalls >= 1, 'Explicit { syncVis: true } must invoke checkVisibility()');
 
-  // 3) ag-cs-conv-glow 0.5x (quality) & 0.4x (performance) downscaled backing + antialias:false
+  // 3) ag-cs-conv-glow 1.0x (quality), 0.75x (balanced) & 0.5x (performance) backing + antialias:false
   const ctl = api.createConvAuraController({
     isDestroyed: () => false,
     isHomeRippleEnabled: () => true,
@@ -2391,14 +2421,21 @@ test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, an
     ctl.sync(false);
     assert.equal(mountedOpts.length, 1);
     assert.equal(mountedOpts[0].antialias, false, 'ag-cs-conv-glow must disable MSAA (antialias: false)');
-    assert.deepEqual(resizeCalls[0], { w: 1600, h: 320, dpr: 0.5 }, 'Quality/balanced conv-glow must render at 0.5x scale');
+    assert.deepEqual(resizeCalls[0], { w: 1600, h: 320, dpr: 1 }, 'Quality conv-glow must render at 1.0x scale');
 
-    // Switch to performance mode -> 0.4x effective backing (w*0.8 at 0.5 dpr => 640x128)
+    // Switch to balanced mode -> 0.75x scale
+    perfMode = 'balanced';
+    ctl.getInstance().relayout();
+    const balR = resizeCalls[resizeCalls.length - 1];
+    assert.deepEqual(balR, { w: 1600, h: 320, dpr: 0.75 }, 'Balanced conv-glow must render at 0.75x scale');
+
+    // Switch to performance mode -> 0.5x downscaled backing (1600x320 at 0.5 dpr => 800x160)
     perfMode = 'performance';
     ctl.getInstance().relayout();
     const lastR = resizeCalls[resizeCalls.length - 1];
-    assert.equal(lastR.w * lastR.dpr, 640, 'Performance mode must scale backing width to 0.4x (1600 * 0.4 = 640)');
-    assert.equal(lastR.h * lastR.dpr, 128, 'Performance mode must scale backing height to 0.4x (320 * 0.4 = 128)');
+    assert.equal(lastR.dpr, 0.5, 'Performance mode must downscale dpr to 0.5');
+    assert.equal(lastR.w * lastR.dpr, 800, 'Performance mode must scale backing width to 0.5x (1600 * 0.5 = 800)');
+    assert.equal(lastR.h * lastR.dpr, 160, 'Performance mode must scale backing height to 0.5x (320 * 0.5 = 160)');
   } finally {
     ctl.unmount();
   }

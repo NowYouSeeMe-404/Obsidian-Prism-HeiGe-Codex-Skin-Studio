@@ -3,8 +3,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getFileSig, sha256Text, computeHash } = require('../utils/fs-safe.cjs');
-const { minifyCss, serializeJsValue, packCssJsExpr } = require('./css-pack.cjs');
+const vm = require('vm');
+const { getFileSig, sha256Text, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
+const { flattenNestedCss, minifyCss, serializeJsValue, packCssJsExpr } = require('./css-pack.cjs');
+const { PACK_DEFLATE_B91_DEC, packDeflateBase91Expr } = require('./pack-deflate-b91.cjs');
 const { tokenizeJs } = require('./js-tokenizer.cjs');
 const { mangleSafeLocals } = require('./js-mangler.cjs');
 const {
@@ -39,12 +41,12 @@ function createCh1Compiler({
   getInjectWrapperTemplate,
 }) {
   const _mangledUnitCache = new Map();
-  let _unifiedBundleCache = { sig: '', bundleCode: '', partCodeByName: new Map() };
-  let _cssCache = { sig: '', minCss: '', packedExpr: '' };
+  let _unifiedBundleCache = { sig: '', bundleCode: '', bundleBodyTemplate: '', sharedPoolRaw: '', partCodeByName: new Map() };
+  let _cssCache = { sig: '', minCss: '', flatMinCss: '', packedExpr: '' };
 
   function clearMemCaches() {
-    _cssCache = { sig: '', minCss: '', packedExpr: '' };
-    _unifiedBundleCache = { sig: '', bundleCode: '', partCodeByName: new Map() };
+    _cssCache = { sig: '', minCss: '', flatMinCss: '', packedExpr: '' };
+    _unifiedBundleCache = { sig: '', bundleCode: '', bundleBodyTemplate: '', sharedPoolRaw: '', partCodeByName: new Map() };
     _mangledUnitCache.clear();
   }
 
@@ -58,9 +60,17 @@ function createCh1Compiler({
     if (_cssCache.sig !== sig) {
       if (stats) stats.cssMinifyRuns += 1;
       const minCss = minifyCss(fs.readFileSync(p, 'utf8'));
-      _cssCache = { sig, minCss, packedExpr: '' };
+      _cssCache = { sig, minCss, flatMinCss: '', packedExpr: '' };
     }
     return _cssCache.minCss;
+  }
+
+  function readFlatMinCss() {
+    readCss();
+    if (!_cssCache.flatMinCss) {
+      _cssCache.flatMinCss = minifyCss(flattenNestedCss(_cssCache.minCss));
+    }
+    return _cssCache.flatMinCss;
   }
 
   function readPackedCssExpr() {
@@ -119,7 +129,16 @@ function createCh1Compiler({
     const globalStats = new Map();
 
     for (const pm of partMeta) {
-      const raw = fs.readFileSync(pm.fullPath, 'utf8');
+      let raw = fs.readFileSync(pm.fullPath, 'utf8').replace(/(?:^|[;\n])\s*(['"])use strict\1\s*;?/g, '\n');
+      if (pm.partName === 'src/runtime/ripple-worker.js') {
+        raw = raw.replace(/const RENDER_WORKER_SRC\s*=\s*(\[[\s\S]*?\]\.join\(''\));/, (m, expr) => {
+          try {
+            const val = vm.runInNewContext(expr, {}, { timeout: 500 });
+            if (typeof val === 'string' && !val.includes(SEP)) return `const RENDER_WORKER_SRC = ${JSON.stringify(val)};`;
+          } catch {}
+          return m;
+        });
+      }
       const allowMemberProps = !CH1_NO_MEMBER_PROP_POOL_PARTS.has(pm.partName);
       const units = preprocessPartToUnits(pm.partName, raw, rootDir).map((u) => {
         const uSig = `${pm.sig}:${u.key}:${allowMemberProps ? 1 : 0}`;
@@ -161,16 +180,16 @@ function createCh1Compiler({
 
     const poolCandidates = [];
     for (const g of globalStats.values()) {
-      const lzPoolCost = g.valBytes >= 8 ? Math.ceil(g.valBytes * 0.62) + 2 : g.valBytes + 2;
+      const lzPoolCost = g.valBytes >= 8 ? Math.ceil(g.valBytes * 0.36) + 2 : g.valBytes + 2;
       const netSave = g.totalOrig - (lzPoolCost + g.totalReplEst);
-      if ((g.totalOccs >= 2 && netSave >= 1) || (g.hasStr && g.valBytes >= 13 && !g.strVal.startsWith('^]t'))) {
+      if ((g.totalOccs >= 2 && netSave >= 1) || (g.hasStr && g.valBytes >= 12 && !g.strVal.startsWith('^]t'))) {
         const sortScore = g.totalOccs >= 2 ? netSave + Math.floor(g.valBytes * 0.25) : Math.floor(g.valBytes * 0.35) - 5;
         poolCandidates.push({ ...g, netSave, sortScore });
       }
     }
     poolCandidates.sort((a, b) => b.sortScore - a.sortScore || b.totalOccs - a.totalOccs);
     const chosenPool = poolCandidates.slice(0, MAX_SHARED_POOL);
-    chosenPool.sort((a, b) => b.moduleHits - a.moduleHits || b.totalOccs - a.totalOccs || b.sortScore - a.sortScore);
+    chosenPool.sort((a, b) => b.totalOccs - a.totalOccs || b.moduleHits - a.moduleHits || b.sortScore - a.sortScore);
 
     const sharedPoolList = chosenPool.map((x) => x.strVal);
     const poolIndexMap = new Map();
@@ -189,13 +208,15 @@ function createCh1Compiler({
       return String.fromCharCode(HI_CHAR_BASE + (rem >> 6), POOL_IDX_BASE + (rem & 63));
     };
 
-    const packedPoolExpr = packTextJsExpr(sharedPoolList.join(SEP), 5600);
-    const bootstrapHeader =
-      `globalThis.__agSP=${packedPoolExpr}.split(${JSON.stringify(SEP)});` +
-      `globalThis.__agM=s=>{let p=globalThis.__agSP,r=[],i=0;for(;i<s.length;i++){let c=s.charCodeAt(i);r.push(p[c<${POOL_IDX_BASE}?(c<60?c-35:c<92?c-38:c-39):c<${HI_CHAR_BASE}?c-${POOL_IDX_BASE - ASCII_SLOT_COUNT}:${SINGLE_TOTAL_LIMIT}+((c-${HI_CHAR_BASE})<<6)+s.charCodeAt(++i)-${POOL_IDX_BASE}])}return r};`;
+    const sharedPoolRaw = sharedPoolList.join(SEP);
+    const packedPoolExpr = packTextJsExpr(sharedPoolRaw, 5600);
+    const agMExpr = `globalThis.__agM=s=>{let p=globalThis.__agSP,r=[],i=0;for(;i<s.length;i++){let c=s.charCodeAt(i);r.push(p[c<${POOL_IDX_BASE}?(c<60?c-35:c<92?c-38:c-39):c<${HI_CHAR_BASE}?c-${POOL_IDX_BASE - ASCII_SLOT_COUNT}:${SINGLE_TOTAL_LIMIT}+((c-${HI_CHAR_BASE})<<6)+s.charCodeAt(++i)-${POOL_IDX_BASE}])}return r};`;
+    const bootstrapHeader = `globalThis.__agSP=${packedPoolExpr}.split(${serializeJsonForEval(SEP)});${agMExpr}`;
+    const deferredPoolHeader = `globalThis.__agSP=(()=>{const p=_U(),s=p[1];p[1]='';return s})().split(${serializeJsonForEval(SEP)});${agMExpr}`;
 
     const partCodeByName = new Map();
     const orderedCodes = [];
+    const deferredCodes = [];
 
     for (let pIdx = 0; pIdx < compiledParts.length; pIdx++) {
       const cp = compiledParts[pIdx];
@@ -225,20 +246,26 @@ function createCh1Compiler({
         return u.prefix + withSemi;
       });
 
-      let finalPartCode = unitCodes.join('\n');
+      const bodyChunk = unitCodes.join('\n');
+      let finalPartCode = bodyChunk;
+      let deferredPartCode = bodyChunk;
       if (pIdx === 0) {
         finalPartCode = bootstrapHeader + finalPartCode;
+        deferredPartCode = deferredPoolHeader + deferredPartCode;
       }
       if (pIdx === compiledParts.length - 1) {
         finalPartCode += '\ndelete globalThis.__agSP;delete globalThis.__agM;';
+        deferredPartCode += '\ndelete globalThis.__agSP;delete globalThis.__agM;';
       }
       partCodeByName.set(cp.partName, finalPartCode);
       orderedCodes.push(finalPartCode);
+      deferredCodes.push(deferredPartCode);
     }
 
     const bundleCode = orderedCodes.join('\n');
+    const bundleBodyTemplate = deferredCodes.join('\n');
     if (process.env.AG_PRISM_DEV_WATCH !== '1') _mangledUnitCache.clear();
-    _unifiedBundleCache = { sig: totalSig, bundleCode, partCodeByName };
+    _unifiedBundleCache = { sig: totalSig, bundleCode, bundleBodyTemplate, sharedPoolRaw, partCodeByName };
     return _unifiedBundleCache;
   }
 
@@ -258,7 +285,7 @@ function createCh1Compiler({
     }
 
     let prepped = rawSource;
-    if (normName === 'pulse-vial-bridge.js' || normName === 'vendor/pulse-dashboard/inline-fallback.js') {
+    if (normName === 'pulse-vial-bridge.js') {
       prepped = minifyEmbeddedCssTemplate(prepped);
     } else if (normName === 'i18n-locales.js') {
       prepped = compactStaticStringArrayMap(prepped, 'UI_TABLE');
@@ -280,10 +307,17 @@ function createCh1Compiler({
   }
 
   function compileBaseInjectTemplate() {
-    const packedCss = readPackedCssExpr();
-    const bundle = readRuntimeBundle();
-    const codeHash = computeHash(bundle);
-    const cssHashJson = JSON.stringify(computeHash(packedCss));
+    const unified = compileUnifiedBundle();
+    const flatMinCss = readFlatMinCss();
+    const combinedRaw = `${flatMinCss.length}|${flatMinCss}${unified.sharedPoolRaw || ''}`;
+    const b91Call = packDeflateBase91Expr(combinedRaw, { forceB91: true, callee: 'G.__agB91' });
+    const useCombinedB91 = b91Call.startsWith('G.__agB91(');
+    const packedCss = useCombinedB91
+      ? `((W.__agB91=G.__agB91=${PACK_DEFLATE_B91_DEC}),${b91Call})`
+      : readPackedCssExpr();
+    const bundle = useCombinedB91 ? unified.bundleBodyTemplate : unified.bundleCode;
+    const codeHash = computeHash(unified.bundleCode);
+    const cssHashJson = JSON.stringify(computeHash(useCombinedB91 ? flatMinCss : packedCss));
     const codeHashJson = JSON.stringify(codeHash);
     const tpl = getInjectWrapperTemplate();
     const marker = '__AG_INJ_BOOTCFG__';

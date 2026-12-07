@@ -15,12 +15,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { ROOT_DIR, cdp, buildZip } from './build-common.mjs';
 
 const require = createRequire(import.meta.url);
+const { createFreshInstallConfig } = require('../src/config/schema.cjs');
 const {
   DEFAULT_SYNC_SUBDIRS,
   isSafeManagedRelPath,
@@ -471,9 +473,9 @@ export function adaptSettingsPanelForAgyDock(sourceText) {
   return text;
 }
 
-const AGY_DOCK_MANAGED_HIDE_CSS =
+export const AGY_DOCK_MANAGED_HIDE_CSS =
   '\n/* AGY Dock managed mode: hide built-in updater & uninstall controls */\n' +
-  '[data-ag-cs-update-row],[data-ag-cs-update-note],[data-ag-cs-update-badge],[data-ag-cs-uninstall],[data-ag-cs-uninstall-box]{display:none!important}\n';
+  '[data-ag-cs-update-row],[data-ag-cs-update-note],[data-ag-cs-update-badge],[data-ag-cs-uninstall],[data-ag-cs-uninstall-box],[data-ag-prism-managed-hide=update],[data-ag-prism-managed-hide=uninstall]{display:none!important}\n';
 
 export function buildAgyPluginManifest({ version, description = AGY_DOCK_DESCRIPTION } = {}) {
   const cleanVer = String(version || '1.0.0').trim().replace(/^v/i, '');
@@ -535,6 +537,12 @@ function transformArchiveFile(normRel, rawBuf, cleanVer) {
   if (normRel === 'style.css') {
     return Buffer.from(rawBuf.toString('utf8') + AGY_DOCK_MANAGED_HIDE_CSS, 'utf8');
   }
+  if (normRel === 'vendor/prism-dock/dock-components.css') {
+    return Buffer.from(rawBuf.toString('utf8') + '\n[data-ag-prism-managed-hide="update"],[data-ag-prism-managed-hide="uninstall"]{display:none!important}\n', 'utf8');
+  }
+  if (normRel === 'vendor/prism-dock/dock-shell.js') {
+    return Buffer.from('globalThis.__agPrismAgyDockManaged=true;\n' + rawBuf.toString('utf8'), 'utf8');
+  }
   if (normRel === 'sidecars/daemon/update-service.mjs') {
     return Buffer.from(createManagedUpdateServiceSource(cleanVer), 'utf8');
   }
@@ -585,10 +593,7 @@ function collectRuntimeFilesFromWorktree(repoDir, cleanVer) {
     } catch {}
   }
 
-  const cfgExample = path.join(resolvedRepo, 'config.example.json');
-  if (fs.existsSync(cfgExample)) {
-    push('config.json', fs.readFileSync(cfgExample));
-  }
+  push('config.json', Buffer.from(JSON.stringify(createFreshInstallConfig(), null, 2) + '\n', 'utf8'));
 
   const walk = (subRel) => {
     const absDir = path.join(resolvedRepo, subRel);
@@ -674,9 +679,15 @@ function collectRuntimeFilesFromGitRef(repoDir, gitRef, versionOverride = null) 
     if (trackedSet.has(extraDoc)) push(extraDoc, readGitFile(extraDoc));
   }
 
-  if (trackedSet.has('config.example.json')) {
-    push('config.json', readGitFile('config.example.json'));
+  let gitFreshCfg = null;
+  if (trackedSet.has('src/config/schema.cjs')) {
+    try {
+      const mod = { exports: {} };
+      vm.runInNewContext(readGitFile('src/config/schema.cjs').toString('utf8'), { module: mod, exports: mod.exports });
+      if (typeof mod.exports?.createFreshInstallConfig === 'function') gitFreshCfg = mod.exports.createFreshInstallConfig();
+    } catch {}
   }
+  push('config.json', Buffer.from(JSON.stringify(gitFreshCfg || createFreshInstallConfig(), null, 2) + '\n', 'utf8'));
 
   for (const rel of tracked) {
     if (!DEFAULT_SYNC_SUBDIRS.some((sub) => rel.startsWith(`${sub}/`))) {

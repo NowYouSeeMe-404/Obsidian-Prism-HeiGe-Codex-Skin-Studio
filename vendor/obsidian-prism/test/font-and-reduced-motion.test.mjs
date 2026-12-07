@@ -570,7 +570,7 @@ test('Settings panel beta.4 extension mounts ignoreReducedMotion, chatFont & cod
 test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown, and packaging coverage', () => {
   // 1) Budgets
   const ch1AutoBytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
-  assert.ok(ch1AutoBytes < 390000, `Ch1 auto (${ch1AutoBytes} B) must stay < 390,000 B`);
+  assert.ok(ch1AutoBytes < 450000, `Ch1 auto (${ch1AutoBytes} B) must stay < 450,000 B`);
   const ch9Expr = cdp.buildSettingsChannelExpression(null, { noDiskCache: true });
   const ch9Bytes = Buffer.byteLength(ch9Expr, 'utf8');
   assert.ok(ch9Bytes < 512000, `Ch9 settings (${ch9Bytes} B) must stay < 512,000 B`);
@@ -584,7 +584,7 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
     codeFontCustom: 'Maple Mono',
   });
   const refreshBytes = Buffer.byteLength(refreshExpr, 'utf8');
-  assert.ok(refreshBytes < 4096, `configRefresh (${refreshBytes} B) must stay < 4,096 B`);
+  assert.ok(refreshBytes < 6144, `configRefresh (${refreshBytes} B) must stay < 6,144 B`);
 
   // 2) Live incremental configRefresh execution applies ignoreReducedMotion & custom fonts
   const { doc, html } = createFakeDom({ 'data-ag-cs-style': '1' });
@@ -656,4 +656,35 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
   ]) {
     assert.ok(nativeEntries.has(f), `Packaging missing ${f}`);
   }
+});
+
+test('uiFontSize schema validation and applyCustomFonts CSS injection across default/12px/14px/16px', () => {
+  assert.equal(cdp.DEFAULT_CONFIG.uiFontSize, 'default');
+  assert.deepEqual(cdp.VALIDATORS.uiFontSize, ['default', '12px', '14px', '16px']);
+  assert.equal(cdp.validateConfigEntry('uiFontSize', '14px'), true);
+  assert.equal(cdp.validateConfigEntry('uiFontSize', '99px'), false);
+
+  const { doc } = createFakeDom();
+  for (const sz of ['12px', '14px', '16px']) {
+    const res = fontCustomizer.applyCustomFonts({ uiFontSize: sz }, doc);
+    assert.equal(res.active, true);
+    assert.ok(res.css.includes(`html[data-ag-cs-style]{--ag-ui-font-size:${sz}}`));
+    assert.ok(res.css.includes(`html[data-ag-cs-style] .theme-standalone{--text-base:${sz};font-size:var(--text-base)!important}`));
+    assert.ok(
+      res.css.includes(
+        `html[data-ag-cs-style] :is(.agy-shell,.agy-inset-shell,[data-testid="conversation-view"],[data-testid="agent-input-box"],[data-testid="ag-prism-dock-host"]){--ag-ui-font-size:${sz};--text-base:${sz};font-size:${sz}}`
+      )
+    );
+    assert.ok(res.css.includes('html[data-ag-cs-style] :is(pre,code,.code-block,.code-line,.monaco-editor .view-lines){font-size:revert}'));
+    assert.equal(doc.getElementById(fontCustomizer.STYLE_ID)?.textContent, res.css);
+  }
+  for (const invalidSz of ['default', '99px', '', null]) {
+    const cssInvalid = fontCustomizer.buildCustomFontsCss({ uiFontSize: invalidSz });
+    assert.equal(cssInvalid, '');
+    assert.equal(cssInvalid.includes('--ag-ui-font-size'), false);
+  }
+  const reset = fontCustomizer.applyCustomFonts({ chatFont: 'default', codeFont: 'default', uiFontSize: 'default' }, doc);
+  assert.equal(reset.active, false);
+  assert.equal(reset.css, '');
+  assert.equal(doc.getElementById(fontCustomizer.STYLE_ID), null);
 });

@@ -39,7 +39,7 @@ function resolveDefaultPluginVersion(sourceDir = ROOT_DIR) {
     const pkg = JSON.parse(fs.readFileSync(path.join(sourceDir || ROOT_DIR, "package.json"), "utf8"));
     if (pkg && typeof pkg.version === "string" && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return PLUGIN_VERSION || "1.0.9-beta.2";
+  return PLUGIN_VERSION || "1.0.9-beta.9";
 }
 
 function isAutomatedTestRuntime() {
@@ -1567,11 +1567,23 @@ async function installPlugin(opts = {}) {
         atomicWriteFileSync(targetCfg, cfgContent, { encoding: "utf8", mode: 0o600 });
         copiedFiles += 1;
       } else {
-        const exampleCfgStat = assertNotSymbolicLink(srcExampleCfg, "source config.example.json");
-        if (exampleCfgStat && exampleCfgStat.isFile()) {
-          const cfgContent = fs.readFileSync(srcExampleCfg, "utf8");
-          atomicWriteFileSync(targetCfg, cfgContent, { encoding: "utf8", mode: 0o600 });
+        let freshContent = null;
+        try {
+          const { createFreshInstallConfig } = require("../src/config/schema.cjs");
+          if (typeof createFreshInstallConfig === "function") {
+            freshContent = JSON.stringify(createFreshInstallConfig(), null, 2) + "\n";
+          }
+        } catch {}
+        if (freshContent) {
+          atomicWriteFileSync(targetCfg, freshContent, { encoding: "utf8", mode: 0o600 });
           copiedFiles += 1;
+        } else {
+          const exampleCfgStat = assertNotSymbolicLink(srcExampleCfg, "source config.example.json");
+          if (exampleCfgStat && exampleCfgStat.isFile()) {
+            const cfgContent = fs.readFileSync(srcExampleCfg, "utf8");
+            atomicWriteFileSync(targetCfg, cfgContent, { encoding: "utf8", mode: 0o600 });
+            copiedFiles += 1;
+          }
         }
       }
     }
@@ -1975,6 +1987,37 @@ async function uninstallPlugin(opts = {}) {
             if (/^obsidian-prism-sidebar\.json\.v1.*\.bak$/i.test(entry.name)) {
               const fp = path.join(hostConfigDir, entry.name);
               if (safeUnlinkNoSymlink(fp, entry.name)) purgedPaths.push(fp);
+            }
+          }
+        }
+        const geminiRoot = path.dirname(path.resolve(hostConfigDir));
+        const sidecarPluginDir = path.join(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism");
+        if (sidecarPluginDir && !isProtectedUserDataPath(sidecarPluginDir) && fs.existsSync(sidecarPluginDir)) {
+          assertNoSymbolicLinkInChain(sidecarPluginDir, geminiRoot, "sidecar_data/obsidian-prism directory");
+          const sidecarStat = assertNotSymbolicLink(sidecarPluginDir, "sidecar_data/obsidian-prism directory");
+          if (sidecarStat && sidecarStat.isDirectory()) {
+            for (const name of ["obsidian-prism-wallpaper.json", "obsidian-prism-we-props.json", ".bundle-cache.json"]) {
+              const fp = path.join(sidecarPluginDir, name);
+              if (safeUnlinkNoSymlink(fp, name)) purgedPaths.push(fp);
+            }
+            for (const entry of fs.readdirSync(sidecarPluginDir, { withFileTypes: true })) {
+              if (entry.isSymbolicLink() || !entry.isFile()) continue;
+              if (/-cache\.json$/i.test(entry.name)) {
+                const fp = path.join(sidecarPluginDir, entry.name);
+                if (safeUnlinkNoSymlink(fp, entry.name)) purgedPaths.push(fp);
+              }
+            }
+            for (const subName of ["dlc", "we-scene-props", ".bundle-cache"]) {
+              const subDir = path.join(sidecarPluginDir, subName);
+              if (isProtectedUserDataPath(subDir) || !fs.existsSync(subDir)) continue;
+              try {
+                assertNoSymbolicLinkInChain(subDir, sidecarPluginDir, `sidecar_data/obsidian-prism/${subName}`);
+                const subStat = assertNotSymbolicLink(subDir, `sidecar_data/obsidian-prism/${subName}`);
+                if (subStat && subStat.isDirectory()) {
+                  fs.rmSync(subDir, { recursive: true, force: true });
+                  purgedPaths.push(subDir);
+                }
+              } catch {}
             }
           }
         }

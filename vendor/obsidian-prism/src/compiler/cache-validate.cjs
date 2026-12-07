@@ -1,6 +1,7 @@
 // .bundle-cache.json v2 格式常量、完整性校验器与只读冻结辅助（纯无状态逻辑）
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const { sha256Text, computeHash } = require('../utils/fs-safe.cjs');
 const { CHANNEL_CACHE_NAMES, CHANNEL_CACHE_FORMAT_MAP } = require('../channels/registry.cjs');
@@ -29,14 +30,28 @@ const CHANNEL_SUB_SLOTS = Object.freeze({
     format: 'minRuntime',
     shardFile: 'ch-periodicPicker-2d.json',
   }),
+  mascotBondCore: Object.freeze({
+    parentChannel: 'mascotBond',
+    format: 'minRuntime',
+    shardFile: 'ch-mascotBond-core.json',
+  }),
 });
 
 function isShardedCachePath(cachePath, opts = null) {
   if (!cachePath || typeof cachePath !== 'string') return false;
   if (opts && opts.sharded === true) return true;
   if (opts && opts.sharded === false) return false;
-  const base = path.basename(path.resolve(cachePath)).toLowerCase();
-  return base === BUNDLE_CACHE_SHARD_DIRNAME || base === 'bundle-cache';
+  const resolved = path.resolve(cachePath);
+  const base = path.basename(resolved).toLowerCase();
+  if (base === BUNDLE_CACHE_SHARD_DIRNAME || base === 'bundle-cache') return true;
+  try {
+    if (!fs.statSync(resolved).isDirectory()) return false;
+    return fs.readdirSync(resolved, { withFileTypes: true }).some(
+      (ent) => ent.isFile() && (ent.name === 'ch1.json' || /^ch-[A-Za-z0-9-]+\.json$/.test(ent.name))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function resolveChannelCacheFormat(channelName) {

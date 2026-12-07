@@ -1,6 +1,6 @@
 # Antigravity 宿主版本兼容矩阵与 10 分钟高频追更手册
 
-> 对应架构基建：[src/compat/host-selectors.cjs](../../src/compat/host-selectors.cjs) · [scripts/probe-host-compat.mjs](../../scripts/probe-host-compat.mjs) · [test/host-compat-probe.test.mjs](../../test/host-compat-probe.test.mjs)
+> 对应架构基建：[src/compat/host-selectors.cjs](../../src/compat/host-selectors.cjs) · [scripts/probe-host-compat.mjs](../../scripts/probe-host-compat.mjs) · [scripts/collect-host-diff.mjs](../../scripts/collect-host-diff.mjs) · [workbench/compat-v237-fixture.html](../../workbench/compat-v237-fixture.html) · [test/host-compat-probe.test.mjs](../../test/host-compat-probe.test.mjs) · [test/host-compat-and-i18n-guard.test.mjs](../../test/host-compat-and-i18n-guard.test.mjs)
 
 本手册用于支撑 **Obsidian Prism** 在 Antigravity 宿主高频迭代期间的 **10 分钟极速排障与兼容追更**，同时通过弹性选择器契约与“跨越 2 个次版本回收旧补丁”制度，防止临时热修补丁不断堆积演变为历史债。
 
@@ -15,6 +15,34 @@
 | **v2.35.x** | 升级推理档位（Effort）触发控件与模型锁定状态选择器；新增侧边追问 `/btw` 原生入口 (`side-question-button`)；独立 Swarm Sidecar 窗口与主题同步属性 (`data-ag-prism-mode`) 联动增强。 | `modelSelectorTrigger`, `composerFooter`, `sideQuestionButton`, `chatBackdropChain` | `vendor/effort-slider/slider-coexist.js`, `context-menu-btw.js`, `vendor/host-i18n/swarm-i18n-runtime.js`, `style.css` | 统一通过 `host-selectors.cjs` 声明，避免在多模块硬编码脆弱 Tailwind 类名；预计在 **v2.37.x** 回收旧 v2.34 临时兜底。 |
 | **v2.35.2** | 统一 `Gemini Models` 配额池并调整 `group.description` 文本（`#176`），若先扫描描述会误标为 `Gemini (Argon)`；暗色模式输入区直角外框与边框对比度调整（`#107`）。 | `modelSelectorTrigger`, `composerEditor` | `usage-core.js`, `inline-fallback.js`, `style.css` | `usage-core.js` / `inline-fallback.js` 改用结构化 `id` / `groupId` / `name` / `label` / `window.id` 优先判定配额池，仅在缺失或泛化时回退扫描 `group.description`；暗色输入区外框已在 `style.css` 对齐。 |
 | **v2.36.0** (`Chrome/152`) | 宿主升级至 `Chrome/152`；设置弹窗改为预渲染 `display:none` 切页（聚焦输入框直开设置时 `runGuardedMut` 守卫易吞掉 `[role="dialog"]` 插入信号）；思考区 DOM 调整导致旧 `[data-testid="thinking-collapsible-trigger"]` 触发器回归跟踪中（`#184`）。 | `hoverCardPortal`, `stepPlan`（`thinkingCollapsibleTrigger` 跟踪中） | `ui-runtime.js`, `settings-panel.js`, `vendor/thought-translator/thought-client.js`, `style.css` | `ui-runtime.js` 已补齐 `dom-bus.replayRecords()` + `runGuardedMut` 守卫以兼容预渲染切页；`#184` 思考区触发器待在 `host-selectors.cjs` 补齐主锚点。**N-2 回收复核**：按第 4 节规约到达 `v2.36.0` 窗口对 `v2.33` 兼容分支执行复核——鉴于 `v2.33.0` 作为 `--remote-debugging-port=0` 机制起点及通用 `.agy-shell` 基础 `primary` 锚点仍承载既有用户入口，经复核决定保留核心 `v2.33` 基线契约并将冗余分支回收推迟至 `v2.37.x` 一并评估。 |
+| **v2.37.0** (`Antigravity/2.37.0`, `Chrome/152 / Electron/44`) | 实机 CDP 探测确认 3 处主锚点结构漂移：① `composerFooter` 移除 `data-testid="composer-footer"` / `"agent-input-footer"`（仅存 `.agy-composer-footer` 与 `input-box-bottom-toolbar`）；② `stepPlan` 演进为 `step-plan-chip` / `thinking-collapsible-trigger` / `tool-group-collapsible` / `worked-for-collapsible`；③ `sideQuestionButton` 宿主真实锚点为 `[data-testid="side-question-toolbar-button"]`。新增只读问答条目 `ask-question-entry-readonly` 与 `overview-panel-row-review-detail`、`overview-decorator-row` 等概览行，以及多 `plugin://` `sidecar-iframe`。 | `composerFooter`, `stepPlan`, `sideQuestionButton`, `overviewPanelHost` | `src/compat/host-selectors.cjs`, `style.css`, `ui-runtime.js`, `host-workbench-enhancer.js`, `context-menu-btw.js`, `vendor/thought-translator/thought-client.js` | 已在 `src/compat/host-selectors.cjs` 将 `.agy-composer-footer`、2.37.0 思维/工具芯片及 `side-question-toolbar-button` 升入 `primary`，并保留 `v2.35/v2.36` 旧 `testid` 平滑兼容；补齐全量脱敏对话流快照 [workbench/compat-v237-fixture.html](../../workbench/compat-v237-fixture.html) 达成 13/13 `OK`，并纳入 [test/host-compat-and-i18n-guard.test.mjs](../../test/host-compat-and-i18n-guard.test.mjs) 守护。 |
+| **v2.38.0** (`Antigravity/2.38.0`, `Chrome/152.0.7977.167 / Electron/44.9.1`) | 实机 CDP 探测确认 5 项视觉与结构演进：① 触发器与模型面板原生上线官方彩色图标 `[data-testid="model-selector-icon"]`（Orchestrator 行内置等宽占位保持列对齐）；② 模型面板升级为 Base UI Portal 级联菜单（`[data-testid="model-selector-effort-group-row"]` + `data-nested` 思考档位子菜单与 `[data-testid="model-selector-effort-header"]`）；③ 输入区新增冬季雪景彩蛋（`[data-testid="holiday-snow-overlay"]`、`<canvas>`、`[data-testid="holiday-snow-ridge-hit"]`、`[data-testid="holiday-frost-overlay"]`、`[data-testid="holiday-frost-dismiss-button"]`），默认相对原生 5px Onyx 外框上移绘制；④ 自绘窗口控制区容器 `testid` 定型为 `[data-testid="custom-window-controls"]`（含 `window-control-minimize/maximize/close`）；⑤ `side-question-toolbar-button` 在空闲态按需隐藏（仅运行态/侧边追问场景出现）。 | `modelSelectorTrigger`, `modelSelectorPanel`, `composerEditor`, `sideQuestionButton` | `model-glyph-crystal.js`, `style.css`, `ui-runtime.js`, `stream-choreography.js`, `vendor/periodic-picker/*`, `src/runtime/titlebar-overlay.js`, `vendor/host-i18n/*`, `src/compat/host-selectors.cjs`, `scripts/probe-host-compat.mjs` | 彻底退役我方旧 `.ag-cs-model-glyph` 与 `BRAND_PATHS` 并切锚至 `[data-testid="model-selector-icon"]`（完整保留思考档位滑块与 Orchestrator 水晶条，释放 Ch1 约 6 KB）；`style.css` 对雪脊画布与热区做纯 GPU `translateY(5.5px)` 零缝贴合并将霜冻层升至 `z-index: 0`（兼容深/浅/壁纸与双看板娘）；补齐 `host-i18n` 2.38.0 高频文案（`zh-CN.json` / `tr.json` / `reverse-patterns.js`）与 `custom-window-controls` DOM 兜底及健康巡检自愈。 |
+
+### 1.1 Antigravity 2.37.0 UI 风格断层收敛台账（5 处跟踪清单）
+
+1. **`AGY_CUSTOM_WINDOW_CONTROLS` 自绘窗口控制按钮（已补齐）**：[src/runtime/titlebar-overlay.js](../../src/runtime/titlebar-overlay.js) 已改为在 `customWindowControls === true` 时同步 `data-ag-custom-win-controls="1"` 与 `--ag-prism-winbar-bg` / `--ag-prism-winbar-fg`，[style.css](../../style.css) 已覆盖自绘窗口控制区背景、前景色及 `[data-testid="window-control-close"]` 悬停警示态。
+2. **非 `dialog` 设置/扩展页与 `plugin://` Sidecar Iframe（部分收敛，保留边界说明）**：[style.css](../../style.css) 默认档已补齐 `iframe[data-testid="sidecar-iframe"]` 容器底色/配色方案对齐及非弹窗 `.agy-sheet .rounded-xl.bg-card` 嵌入式表单卡片基础材质；剩余边界：非弹窗全页设置/扩展市场视图及未消费 `theme-change` 消息的独立 `plugin://` Sidecar Iframe 内部自定义内容仍仅覆盖容器级背景与基础 `.agy-sheet` 卡片，不强行侵入子页私有结构。
+3. **只读历史问答条目 `[data-testid="ask-question-entry-readonly"]`（已补齐）**：[style.css](../../style.css) 默认档已落盘只读历史问答条目的卡片圆角、边框、微阴影与浅色对比度对齐（Ch22 `visual-accents.js` 开启时进一步叠加强化）。
+4. **2.37.0 新概览行与对话流控件（默认档样式已补齐，持续跟踪 `host-i18n`）**：[style.css](../../style.css) 默认档已落盘 `[data-testid="step-plan-chip"]`、`[data-testid="overview-decorator-row"]`、`[data-testid="overview-panel-row-review-detail"]`、`[data-testid="load-older-messages-button"]`、`[data-testid="system-message-row"]` 的深浅主题样式；`[data-testid="overview-panel-row-terminal"]` 与 `[data-testid="titlebar-more-actions"]` 继续跟踪 `host-i18n` 规则对齐（避免 `terminal` 子串规则误杀概览行）。
+5. **权限菜单分隔线强制隐藏风险（已收敛）**：[style.css](../../style.css) 已移除对 `[data-testid="permissions-project-options"]+[role="separator"]` 的无差别隐藏，改由 [host-workbench-enhancer.js](../../host-workbench-enhancer.js) 精准标记 `[data-ag-perm-sandbox-sep="1"]` 仅隐藏沙箱提示相邻分隔线，保留宿主在项目权限下方新增其他分组的原生分隔结构。
+
+### 1.2 `v2.33` / `v2.34` 旧补丁 N-2 回收评估清单（v2.37.0 窗口）
+
+按第 4 节 N-2 规约，在 `v2.37.0` 窗口对 `v2.33` 与 `v2.34` 历史兼容条目逐项复核：
+
+- **确认保留（活跃基线）**：`sidebarSplit`、`chatBackdropChain`（`.agy-shell`）、`mainContentBody`、`composerEditor`、`conversationView`、`modelSelectorTrigger`、`modelSelectorPanel`、`hoverCardPortal`、`autoscrollViewport`、`overviewPanelHost` 在 `v2.37.0` 实机仍为稳定 `primary` 锚点，继续作为基线保留。
+- **暂缓回收（保留 1 个过渡窗口至 `v2.38.x`）**：
+  - `composerFooter` 原 `primary` 中的 `[data-testid="composer-footer"]`、`[data-testid="agent-input-footer"]`（`v2.37.0` 已移除，但为兼容 `v2.35/v2.36` 桌面客户端暂留于 `primary` 末尾，预计 `v2.38.0` 降出）；
+  - `stepPlan` 原 `primary` 中的 `[data-testid="step-plan"]`、`[data-testid="agent-plan-card"]`（`v2.37.0` 主干已演进为 `*-chip` / `*-collapsible`，但 [workbench/replica.html](../../workbench/replica.html) 与部分旧分支仍使用，预计 `v2.38.0` 评估退为 `fallback`）；
+  - `sideQuestionButton` 原 `primary` 中的 `[data-testid="side-question-button"]`、`[data-testid="btw-button"]`（`v2.37.0` 已统一为 `side-question-toolbar-button`，拟于 `v2.38.0` 清理旧别名）。
+- **候选清理（下个清理 PR 可直接移除）**：`v2.33` 时代 `body.monaco-workbench` / `.agy-shell > div` 等过宽结构兜底在 Standalone 2.37.0 已无触发需求；待全量单测与 `v2.38` 实机复核后一并收敛。
+
+### 1.3 Antigravity 2.38.0 视觉兼容与锚点收敛台账
+
+1. **官方彩色模型图标上线与旧品牌图标退役（已收敛）**：[model-glyph-crystal.js](../../model-glyph-crystal.js) 移除 `BRAND_PATHS` 及 `.ag-cs-model-glyph` / `.ag-cs-panel-row-glyph` 注入（思考星芒复用 [animated-icons.js](../../animated-icons.js) `renderGoogleSparkOrbitSvg`，Orchestrator 水晶条完整保留）；[style.css](../../style.css)、[stream-choreography.js](../../stream-choreography.js) 与 `vendor/periodic-picker/*`（[host-bridge.js](../../vendor/periodic-picker/host-bridge.js) / [periodic-picker.js](../../vendor/periodic-picker/periodic-picker.js) / [periodic-2d-view.js](../../vendor/periodic-picker/periodic-2d-view.js) / [periodic-picker-stub.js](../../vendor/periodic-picker/periodic-picker-stub.js)）统一切换锚定 `[data-testid="model-selector-icon"]`，Orchestrator 行在无图标时依赖宿主等宽占位自然对齐。
+2. **冬季雪景彩蛋（Seasonal Touches）无缝贴合（已收敛）**：实机 CDP 逐像素测定显示，2.38.0 雪脊画布底缘位于 `#antigravity.agentSidePanelInputBox` 顶缘 `-5.0px`（适配原生 5px Onyx 外框），而 Prism `composer="on"` 去除了外框阴影导致 5px 缝隙，同时 `.surface-composer-card` 的 `z-index: auto` 使 `-z-[1]` 的 `[data-testid="holiday-frost-overlay"]` 落至卡片背景之后。[style.css](../../style.css) 现对 `#antigravity\.agentSidePanelInputBox [data-testid="holiday-snow-overlay"]` 下 `<canvas>` 与 `[data-testid="holiday-snow-ridge-hit"]` 应用纯 GPU `transform: translateY(5.5px)`（保留 `"Hide snow"` 按钮于原位避开双看板娘），并将 `[data-testid="holiday-frost-overlay"]` 升至 `z-index: 0` + `border-radius: inherit`，在深/浅主题、壁纸模式与 `.ag-cs-dual-stage`（`z-index: 22`）下均零缝贴合、零穿模。
+3. **`data-ag-custom-win-controls` 根因排查与加固（已收敛）**：早期侦察（`09:51`）报 `attr=0` 系在线插件尚未同步 `0c7515e` 之后的 [titlebar-overlay.js](../../src/runtime/titlebar-overlay.js)（热同步后实机探针立即恢复 `attr=1`）。本次同步将 `[data-testid="custom-window-controls"]` 补入 [style.css](../../style.css)、[titlebar-overlay.js](../../src/runtime/titlebar-overlay.js) DOM 兜底、[ui-runtime.js](../../ui-runtime.js) 健康巡检自愈与 [probe-host-compat.mjs](../../scripts/probe-host-compat.mjs)。
+4. **`sideQuestionButton` 与 `host-i18n` 2.38.0 补齐（已收敛）**：实机确认 `[data-testid="side-question-toolbar-button"]` 在 2.38.0 空闲输入栏中按需隐藏，保留 `optional` 契约且不干扰 `/btw` 主流程；[zh-CN.json](../../vendor/host-i18n/zh-CN.json)、[tr.json](../../vendor/host-i18n/tr.json) 与 [reverse-patterns.js](../../vendor/host-i18n/reverse-patterns.js) 同步补全 `Hide snow`、`Hide Seasonal Touches`、`Scroll turns up/down`、`Turn X of Y`、`N subagents running`、`Pinned Actions`、`Open in External Browser`、`Thinking effort` 等高频文案（双语键对齐、非 CJK 0 汉字、`Ch4` 守预算）。
 
 ---
 
@@ -52,10 +80,13 @@
    - 本机已运行 Antigravity（并已开启 `--remote-debugging-port`）时：
      ```bash
      npm run compat:probe -- --live
+     node scripts/collect-host-diff.mjs --live
      ```
    - 仅有离线 DOM 快照或本地仿真页时：
      ```bash
+     npm run compat:probe -- --snapshot workbench/compat-v237-fixture.html
      npm run compat:probe -- --snapshot workbench/replica.html
+     node scripts/collect-host-diff.mjs --snapshot workbench/compat-v237-fixture.html
      ```
    - 探针仅执行只读 `querySelectorAll` 与 `getBoundingClientRect`，**零点击、零 DOM 写入、零副作用**。
 2. **第 2~5 分钟 · 判读状态与精准定位模块**

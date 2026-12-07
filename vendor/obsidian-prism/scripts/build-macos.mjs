@@ -10,7 +10,7 @@ import {
   ROOT_DIR,
   cdp,
   createManifest,
-  resolveActiveConfigFile,
+  resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
   createInstallManifestPayload,
@@ -33,7 +33,7 @@ function escapeXml(str) {
 function generateInfoPlist(version = cdp.PLUGIN_VERSION) {
   const safeShortVersion = escapeXml(version);
   const numericMatch = String(version).match(/^\d+(?:\.\d+){0,2}/);
-  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.0.9.2');
+  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.0.9.9');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -232,12 +232,12 @@ function buildMacosApp({
 
     const manifest = createManifest();
     const manifestJson = JSON.stringify(manifest, null, 2) + '\n';
-    const activeConfigFile = resolveActiveConfigFile(configPath);
+    const activeConfigPayload = resolveActiveConfigPayload(configPath);
 
     const topEntries = [
       { name: 'manifest.json', data: Buffer.from(manifestJson, 'utf8') },
       { name: 'style.css', data: Buffer.from(cdp.readCss(), 'utf8') },
-      { name: 'config.json', data: fs.readFileSync(activeConfigFile) },
+      { name: 'config.json', data: activeConfigPayload },
       { name: 'config.example.json', data: fs.readFileSync(path.join(ROOT_DIR, 'config.example.json')) },
       ...manifest.parts.map((part) => ({
         name: part,
@@ -245,7 +245,7 @@ function buildMacosApp({
       })),
       ...collectOptionalOmniTopEntries(),
     ];
-    const nativeEntries = collectNativePluginEntries(activeConfigFile);
+    const nativeEntries = collectNativePluginEntries(activeConfigPayload);
     const installManifestPayload = createInstallManifestPayload({
       version,
       installEntries: topEntries,

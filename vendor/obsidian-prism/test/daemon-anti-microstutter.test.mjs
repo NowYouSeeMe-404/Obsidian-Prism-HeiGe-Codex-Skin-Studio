@@ -1295,3 +1295,49 @@ test('Metrics delta requires the same quota context even for identical quota val
   assert.equal(buildMetricsBindingReply(snap, { ...request, quotaContext: 'account-b' }).unchanged, undefined);
   assert.notEqual(buildMetricsBindingReply({ ...snap, quotaContext: 'account-b' }, request).sig, first.sig);
 });
+
+test('#1801 P1-1: inline-fallback eSn never falls back to full-subtree vw.textContent when 0 turn bubbles match', async () => {
+  const fbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'), 'utf8');
+  assert.equal(
+    fbSrc.includes('vw?.textContent') || fbSrc.includes('vw.textContent'),
+    false,
+    'inline-fallback.js must NOT read vw.textContent full conversation subtree fallback'
+  );
+
+  let fullSubtreeReads = 0;
+  const fakeConvView = {
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    get textContent() {
+      fullSubtreeReads += 1;
+      return 'huge conversation subtree text '.repeat(5000);
+    },
+  };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: { getAttribute: () => null, setAttribute() {}, removeAttribute() {} },
+    body: { contains: () => false },
+    querySelector: (sel) => (String(sel).includes('conversation-view') ? fakeConvView : null),
+    querySelectorAll: () => [],
+    getElementById: () => null,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const fakeWin = {
+    document: fakeDoc,
+    location: { pathname: '/c/11111111-1111-1111-1111-111111111111', href: '', hash: '', search: '' },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const ctl = inlineFallbackMod.createTelemetryController({ window: fakeWin, document: fakeDoc });
+  try {
+    ctl.sync();
+    const snap = await fakeWin.__agPrismMetricsBridge.getMetrics({ conversationId: '11111111-1111-1111-1111-111111111111' });
+    assert.equal(snap.connection, 'local-estimate');
+    assert.equal(fullSubtreeReads, 0, 'eSn must NOT touch vw.textContent when 0 turn bubbles exist');
+    assert.equal(snap.speed.context.usedTokens, 8400, 'Empty conversation baseline estimate must stay at 8400 tokens');
+  } finally {
+    ctl.destroy();
+  }
+});

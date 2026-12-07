@@ -1658,3 +1658,56 @@ test('UX regression: reusing mounted Suggester card on settings sync updates lan
 
   fakeWin.__agPrismSuggester.destroy();
 });
+
+test('ttlMinutes cache expiration: fresh entry hit keeps cachedAt, backdated entry is evicted and returns null', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-sg-ttl-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const svc = new PromptSuggesterService({ configDir: tmpDir });
+  const saved = svc.saveConfig({ enabled: true, ttlMinutes: 2 });
+  assert.equal(saved.enabled, true);
+  assert.equal(saved.ttlMinutes, 2);
+
+  svc._setCache('k1', { suggestion: 'Run tests', engine: 'ai', model: 'm1' });
+  const entry = svc._memCache.get('k1');
+  assert.ok(entry, 'Expected cache entry k1 to exist immediately after _setCache');
+  assert.equal(typeof entry.cachedAt, 'number');
+  assert.ok(Number.isFinite(entry.cachedAt) && entry.cachedAt > 0, 'Cache entry must carry a numeric cachedAt timestamp');
+
+  const fresh = svc._getCache('k1');
+  assert.ok(fresh, 'Fresh cache entry must be returned');
+  assert.equal(fresh.suggestion, 'Run tests');
+  assert.equal(fresh.engine, 'ai');
+  assert.equal(fresh.model, 'm1');
+  assert.equal(fresh.cachedAt, entry.cachedAt);
+  assert.equal(svc._memCache.has('k1'), true, 'Fresh hit must re-insert the entry (LRU refresh)');
+
+  // Backdate beyond ttlMinutes: 2 => 3 minutes old
+  svc._memCache.get('k1').cachedAt = Date.now() - (3 * 60_000);
+  const expired = svc._getCache('k1');
+  assert.equal(expired, null, 'Entry older than ttlMinutes must return null');
+  assert.equal(svc._memCache.has('k1'), false, 'Expired entry must be evicted from _memCache');
+});
+
+test('buildSuggesterExpression emits 0B no-op early-exit guard when features.ai=false or ai tab hidden', () => {
+  const disabledExpr = cdp.buildSuggesterExpression({
+    ...cdp.DEFAULT_CONFIG,
+    features: { ...(cdp.DEFAULT_CONFIG.features || {}), ai: false },
+  });
+  assert.ok(disabledExpr.length < 512, `Expected tiny no-op guard for features.ai=false, got ${disabledExpr.length}B`);
+  assert.equal(disabledExpr.includes('prompt-suggester'), false);
+
+  const hiddenExpr = cdp.buildSuggesterExpression({
+    ...cdp.DEFAULT_CONFIG,
+    features: { ...(cdp.DEFAULT_CONFIG.features || {}), ai: true },
+    hiddenDockTabs: ['ai'],
+  });
+  assert.ok(hiddenExpr.length < 512, `Expected tiny no-op guard when ai dock tab hidden, got ${hiddenExpr.length}B`);
+
+  const enabledExpr = cdp.buildSuggesterExpression({
+    ...cdp.DEFAULT_CONFIG,
+    features: { ...(cdp.DEFAULT_CONFIG.features || {}), ai: true },
+    hiddenDockTabs: [],
+  });
+  assert.ok(enabledExpr.length > 10000, 'Enabled prompt-suggester expression must include full runtime');
+});

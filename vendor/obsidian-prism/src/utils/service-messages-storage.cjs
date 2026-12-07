@@ -7,8 +7,8 @@ const { ARCHIVE_CLI_MESSAGES } = require('./service-messages-archive-cli.cjs');
 const STORAGE_CORE_MESSAGES = Object.freeze({
   'zh-CN': {
     archiveInProgress: '已有归档或还原任务正在执行，请勿重复触发。',
-    hostBusyArchive: '检测到 AI 正在生成或 Swarm 任务运行中，请等待空闲后再执行归档并重启。',
-    hostBusyRestore: '检测到 AI 正在生成或 Swarm 任务运行中，请等待空闲后再执行无损还原并重启。',
+    hostBusyArchive: '检测到运行中的对话、后台/定时任务或 Swarm 会话，请先停止后再点立即归档；或使用下方离线脚本在手动退出 Antigravity 后双击运行。',
+    hostBusyRestore: '检测到运行中的对话、后台/定时任务或 Swarm 会话，请先停止并等待空闲后再执行无损还原并重启。',
     noArchiveBatch: '未找到任何历史归档批次。',
     batchNotFound: '未找到指定归档批次: {batchName}',
     actionFailed: '操作失败',
@@ -31,8 +31,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   'zh-TW': {
     archiveInProgress: '已有封存或還原任務正在執行，請勿重複觸發。',
-    hostBusyArchive: '偵測到 AI 正在產生內容或 Swarm 任務執行中，請等待閒置後再執行封存並重新啟動。',
-    hostBusyRestore: '偵測到 AI 正在產生內容或 Swarm 任務執行中，請等待閒置後再執行無損還原並重新啟動。',
+    hostBusyArchive: '偵測到執行中的對話、背景/排程任務或 Swarm 工作階段，請先停止後再點擊立即封存；或使用離線腳本於手動退出 Antigravity 後雙擊執行。',
+    hostBusyRestore: '偵測到執行中的對話、背景/排程任務或 Swarm 工作階段，請先停止並等待閒置後再執行無損還原並重新啟動。',
     noArchiveBatch: '未找到任何歷史封存批次。',
     batchNotFound: '未找到指定的封存批次: {batchName}',
     actionFailed: '操作失敗',
@@ -55,8 +55,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   en: {
     archiveInProgress: 'An archive or restore task is already in progress. Please do not trigger it again.',
-    hostBusyArchive: 'AI generation or Swarm tasks are active. Please wait until idle before archiving and restarting.',
-    hostBusyRestore: 'AI generation or Swarm tasks are active. Please wait until idle before restoring and restarting.',
+    hostBusyArchive: 'Active conversations, scheduled/background tasks, or Swarm sessions are running. Stop them before archiving, or generate an offline script and run it after quitting Antigravity.',
+    hostBusyRestore: 'Active conversations, scheduled/background tasks, or Swarm sessions are running. Stop them and wait until idle before restoring and restarting.',
     noArchiveBatch: 'No historical archive batches were found.',
     batchNotFound: 'Archive batch not found: {batchName}',
     actionFailed: 'Action failed',
@@ -79,8 +79,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   ja: {
     archiveInProgress: 'アーカイブまたは復元タスクが既に実行中です。重複実行しないでください。',
-    hostBusyArchive: 'AI 生成または Swarm タスクが実行中です。アイドル状態になってからアーカイブと再起動を行ってください。',
-    hostBusyRestore: 'AI 生成または Swarm タスクが実行中です。アイドル状態になってから無損失復元と再起動を行ってください。',
+    hostBusyArchive: '実行中の会話やバックグラウンド/定期タスク、Swarm セッションが検出されました。停止してから再試行するか、オフラインスクリプトを作成し Antigravity 手動終了後に実行してください。',
+    hostBusyRestore: '実行中の会話やバックグラウンド/定期タスク、Swarm セッションが検出されました。停止してアイドル状態になってから無損失復元と再起動を行ってください。',
     noArchiveBatch: '過去のアーカイブバッチが見つかりません。',
     batchNotFound: '指定されたアーカイブバッチが見つかりません: {batchName}',
     actionFailed: '操作に失敗しました',
@@ -103,8 +103,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   ko: {
     archiveInProgress: '아카이브 또는 복원 작업이 이미 실행 중입니다. 중복 실행하지 마세요.',
-    hostBusyArchive: 'AI 생성 또는 Swarm 작업이 실행 중입니다. 유휴 상태가 된 후 아카이브 및 재시작을 실행해 주세요.',
-    hostBusyRestore: 'AI 생성 또는 Swarm 작업이 실행 중입니다. 유휴 상태가 된 후 무손실 복원 및 재시작을 실행해 주세요.',
+    hostBusyArchive: '실행 중인 대화, 예약/백그라운드 작업 또는 Swarm 세션이 감지되었습니다. 중지한 뒤 다시 시도하거나 오프라인 스크립트를 생성해 Antigravity 수동 종료 후 실행하세요.',
+    hostBusyRestore: '실행 중인 대화, 예약/백그라운드 작업 또는 Swarm 세션이 감지되었습니다. 중지하고 유휴 상태가 된 후 무손실 복원 및 재시작을 실행해 주세요.',
     noArchiveBatch: '이전 아카이브 배치를 찾을 수 없습니다.',
     batchNotFound: '지정한 아카이브 배치를 찾을 수 없습니다: {batchName}',
     actionFailed: '작업 실패',
@@ -127,8 +127,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   es: {
     archiveInProgress: 'Ya hay una tarea de archivado o restauración en curso. No la inicies de nuevo.',
-    hostBusyArchive: 'Hay generación de IA o tareas de Swarm activas. Espera a que queden inactivas antes de archivar y reiniciar.',
-    hostBusyRestore: 'Hay generación de IA o tareas de Swarm activas. Espera a que queden inactivas antes de restaurar y reiniciar.',
+    hostBusyArchive: 'Hay conversaciones activas, tareas programadas/en segundo plano o sesiones Swarm en ejecución. Detenlas antes de archivar o usa el script sin conexión tras cerrar Antigravity.',
+    hostBusyRestore: 'Hay conversaciones activas, tareas programadas/en segundo plano o sesiones Swarm en ejecución. Detenlas y espera a que queden inactivas antes de restaurar y reiniciar.',
     noArchiveBatch: 'No se encontraron lotes de archivo anteriores.',
     batchNotFound: 'No se encontró el lote de archivo especificado: {batchName}',
     actionFailed: 'Error en la operación',
@@ -151,8 +151,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   fr: {
     archiveInProgress: 'Une tâche d’archivage ou de restauration est déjà en cours. Veuillez ne pas la relancer.',
-    hostBusyArchive: 'Une génération IA ou une tâche Swarm est active. Attendez l’inactivité avant d’archiver et de redémarrer.',
-    hostBusyRestore: 'Une génération IA ou une tâche Swarm est active. Attendez l’inactivité avant de restaurer et de redémarrer.',
+    hostBusyArchive: 'Des conversations, tâches planifiées/en arrière-plan ou sessions Swarm sont actives. Arrêtez-les avant d’archiver ou utilisez le script hors ligne après avoir quitté Antigravity.',
+    hostBusyRestore: 'Des conversations, tâches planifiées/en arrière-plan ou sessions Swarm sont actives. Arrêtez-les et attendez l’inactivité avant de restaurer et redémarrer.',
     noArchiveBatch: 'Aucun lot d’archive historique trouvé.',
     batchNotFound: 'Lot d’archive introuvable : {batchName}',
     actionFailed: 'Échec de l’opération',
@@ -175,8 +175,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   de: {
     archiveInProgress: 'Eine Archivierungs- oder Wiederherstellungsaufgabe läuft bereits. Bitte nicht erneut auslösen.',
-    hostBusyArchive: 'KI-Generierung oder Swarm-Aufgaben laufen noch. Bitte im Leerlauf erneut archivieren und neu starten.',
-    hostBusyRestore: 'KI-Generierung oder Swarm-Aufgaben laufen noch. Bitte im Leerlauf erneut wiederherstellen und neu starten.',
+    hostBusyArchive: 'Aktive Unterhaltungen, geplante/Hintergrundaufgaben oder Swarm-Sitzungen laufen noch. Beenden Sie sie vor dem Archivieren oder nutzen Sie das Offline-Skript nach dem Schließen von Antigravity.',
+    hostBusyRestore: 'Aktive Unterhaltungen, geplante/Hintergrundaufgaben oder Swarm-Sitzungen laufen noch. Beenden Sie sie und warten Sie auf den Leerlauf vor dem Wiederherstellen.',
     noArchiveBatch: 'Keine historischen Archivstapel gefunden.',
     batchNotFound: 'Archivstapel nicht gefunden: {batchName}',
     actionFailed: 'Aktion fehlgeschlagen',
@@ -199,8 +199,8 @@ const STORAGE_CORE_MESSAGES = Object.freeze({
   },
   tr: {
     archiveInProgress: 'Bir arşivleme veya geri yükleme görevi zaten çalışıyor. Lütfen tekrar tetiklemeyin.',
-    hostBusyArchive: 'Yapay zeka üretimi veya Swarm görevleri etkin. Arşivleyip yeniden başlatmadan önce boşa çıkmasını bekleyin.',
-    hostBusyRestore: 'Yapay zeka üretimi veya Swarm görevleri etkin. Geri yükleyip yeniden başlatmadan önce boşa çıkmasını bekleyin.',
+    hostBusyArchive: 'Etkin sohbetler, zamanlanmış/arka plan görevleri veya Swarm oturumları çalışıyor. Arşivlemeden önce durdurun ya da Antigravity kapandıktan sonra çevrimdışı betiği çalıştırın.',
+    hostBusyRestore: 'Etkin sohbetler, zamanlanmış/arka plan görevleri veya Swarm oturumları çalışıyor. Geri yükleyip yeniden başlatmadan önce durdurup boşa çıkmasını bekleyin.',
     noArchiveBatch: 'Geçmiş arşiv grubu bulunamadı.',
     batchNotFound: 'Belirtilen arşiv grubu bulunamadı: {batchName}',
     actionFailed: 'İşlem başarısız',

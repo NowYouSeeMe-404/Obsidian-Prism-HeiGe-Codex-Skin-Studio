@@ -2206,6 +2206,50 @@ test('Navigator outline mounts dedicated trigger, yields to Base UI turn tooltip
   }
 });
 
+test('return from a detached history slice preserves the native reattach click and cancels an old glide', () => {
+  const env = createMockEnv();
+  const conv = env.createElement('div', { 'data-testid': 'conversation-view' });
+  const vp = env.createElement('div', { 'data-testid': 'autoscroll-viewport' });
+  const btn = env.createElement('button', { class: 'agy-scroll-bottom' });
+  const spacer = env.createElement('div', { 'data-testid': 'detached-window-spacer' });
+  vp.scrollHeight = 2400;
+  vp.clientHeight = 600;
+  vp.scrollTop = 120;
+  conv.appendChild(vp);
+  conv.appendChild(btn);
+  env.body.appendChild(conv);
+  let id = 0;
+  const frames = new Map();
+  env.win.performance = { now: () => 0 };
+  env.win.requestAnimationFrame = (cb) => { frames.set(++id, cb); return id; };
+  env.win.cancelAnimationFrame = (key) => frames.delete(key);
+  const ctl = enhancerMod.createHostEnhancerController({
+    doc: env.doc, win: env.win,
+    getConfig: () => ({ scrollBottomMotion: 'smooth', motionLevel: 'standard' }),
+  });
+  try {
+    assert.equal(ctl.runFastScrollToBottom(btn), true);
+    assert.equal(btn.hasAttribute('data-ag-scrolling'), true);
+    const glideId = id;
+    vp.appendChild(spacer);
+    let intercepted = false;
+    env.win.dispatchEvent({
+      type: 'click', target: btn,
+      preventDefault() { intercepted = true; },
+      stopPropagation() { intercepted = true; },
+    });
+    assert.equal(intercepted, false, 'native reattach and follow callbacks must receive the click');
+    assert.equal(frames.has(glideId), false, 'an old glide must not move the newly loaded slice');
+    assert.equal(btn.hasAttribute('data-ag-scrolling'), false);
+    assert.equal(vp.scrollTop, 120, 'a historical slice bottom is not the conversation bottom');
+    assert.equal(ctl.runFastScrollToBottom(btn), false);
+    spacer.remove();
+    assert.equal(ctl.runFastScrollToBottom(btn), true, 'already loaded latest messages keep the smooth glide');
+  } finally {
+    ctl.destroy();
+  }
+});
+
 test('Dual-pane .agy-scroll-bottom strict local viewport isolation (subagent/side-question never scrolls main conversation) & local passive scroll scope', () => {
   const env = createMockEnv();
   const split = env.createElement('div', { 'data-testid': 'aux-pane-split' });
@@ -2353,7 +2397,7 @@ test('侧栏出现时 .agy-scroll-bottom 层级/过渡/分屏宽度防裁切与 
     'aux-pane-split 双栏夹紧右侧栏宽度时，内层绝对定位 [data-split-sized] 必须限制 max-width:100% 防止按钮右偏裁切'
   );
   assert.ok(
-    css.includes(':is([data-testid="conversation-view"],[data-side-panel-body]) div.pointer-events-none[class*="bottom-0"]'),
+    css.includes(':is([data-testid="conversation-view"],[data-side-panel-body]) div.pointer-events-none.bottom-0'),
     '侧栏底部 pointer-events-none 渐隐遮罩必须透明化避免压暗按钮'
   );
 
@@ -2617,4 +2661,126 @@ test('PR #215: syncAutoScrollFloorGuard heals runaway min-height void while spar
     assert.equal(roInstances[0].disconnected, true, 'destroy() must disconnect shared ResizeObserver');
     assert.equal(roInstances[0].observed.size, 0, 'destroy() must unobserve all floor guard elements');
   }
+});
+
+test('syncAutoScrollFloorGuard batches multi-viewport read-before-write (0 FSL) and destroy clears ambientThrottleTimer', () => {
+  const env = createMockEnv();
+  const trace = [];
+  const makeStaleVp = (label) => {
+    const vp = env.createElement('div', { 'data-testid': 'autoscroll-viewport' });
+    Object.defineProperty(vp, 'clientHeight', { get() { trace.push(`read:${label}`); return 600; } });
+    const wrap = env.createElement('div');
+    const q = env.createElement('div');
+    let mh = '900px';
+    Object.defineProperty(q.style, 'minHeight', {
+      get() { return mh; },
+      set(v) { trace.push(`write:${label}:${v}`); mh = v; },
+    });
+    const inner = env.createElement('div');
+    Object.defineProperty(inner, 'offsetHeight', { get() { trace.push(`readInner:${label}`); return 240; } });
+    q.appendChild(inner);
+    wrap.appendChild(q);
+    vp.appendChild(wrap);
+    env.body.appendChild(vp);
+    return q;
+  };
+  const q1 = makeStaleVp('vp1');
+  const q2 = makeStaleVp('vp2');
+
+  let mutCalls = 0;
+  const ctl = enhancerMod.createHostEnhancerController({
+    doc: env.doc,
+    win: env.win,
+    getLang: () => 'en',
+    runGuardedMut: (fn) => { mutCalls += 1; return fn(); },
+  });
+
+  try {
+    mutCalls = 0;
+    trace.length = 0;
+    ctl.sync({ c: true });
+    assert.equal(q1.style.minHeight, '', 'vp1 stale minHeight must clear');
+    assert.equal(q2.style.minHeight, '', 'vp2 stale minHeight must clear');
+    assert.equal(ctl.getDebugState().healedScrollFloors, 2);
+    const firstWriteIdx = trace.findIndex((e) => e.startsWith('write:'));
+    const lastReadIdx = trace.reduce((acc, e, i) => (e.startsWith('read') ? i : acc), -1);
+    assert.ok(firstWriteIdx > lastReadIdx && lastReadIdx >= 0, `All viewport reads must finish before writes (trace=${trace.join(',')})`);
+    assert.equal(mutCalls, 1, 'Multi-viewport scroll floor healing must batch into a single runGuardedMut call');
+
+    // Verify destroy() calls clearTimeout on pending ambientThrottleTimer
+    const origSetTimeout = globalThis.setTimeout;
+    const origClearTimeout = globalThis.clearTimeout;
+    const cleared = [];
+    let tidSeq = 9000;
+    globalThis.setTimeout = () => ++tidSeq;
+    globalThis.clearTimeout = (id) => cleared.push(id);
+    try {
+      ctl.sync({ o: true }); // sets lastAmbientSyncAt
+      ctl.sync({ c: true }); // within throttle window -> schedules ambientThrottleTimer
+      assert.ok(tidSeq > 9000, 'throttled ambient sync must schedule ambientThrottleTimer');
+      const scheduledId = tidSeq;
+      ctl.destroy();
+      assert.ok(cleared.includes(scheduledId), 'destroy() must clear pending ambientThrottleTimer via clearTimeout');
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+      globalThis.clearTimeout = origClearTimeout;
+    }
+  } finally {
+    ctl.destroy();
+  }
+});
+
+test('profile-live-perf.mjs 600ms 1+1 liveness probe skips hung target 0, selects live target 1, and closes all sessions on total V8 hang', async () => {
+  const profMod = await import('../scripts/profile-live-perf.mjs');
+  const closed = [];
+  const targets = [
+    { type: 'page', title: 'Hung Page', url: 'vscode-file://vscode-app/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:9222/0' },
+    { type: 'page', title: 'Live Page', url: 'vscode-file://vscode-app/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:9222/1' },
+  ];
+
+  // 1) Target 0 hangs past probeTimeoutMs, Target 1 responds alive & visible -> skips 0, picks 1, closes 0
+  const picked = await profMod.selectLivePerfTarget(targets, {
+    probeTimeoutMs: 60,
+    connect: async (url) => ({
+      url,
+      evaluate: async () => {
+        if (url.endsWith('/0')) return new Promise(() => {});
+        return { ok: true, hidden: false, ready: 'complete' };
+      },
+      close() { closed.push(url); },
+    }),
+  });
+  assert.equal(picked.target.title, 'Live Page');
+  assert.deepEqual(closed, ['ws://127.0.0.1:9222/0'], 'hung target 0 session must be closed');
+  picked.session.close();
+
+  // 2) Hidden target 0 + visible target 1 -> prefers visible target 1 and closes hidden fallback 0
+  closed.length = 0;
+  const pickedVis = await profMod.selectLivePerfTarget(targets, {
+    probeTimeoutMs: 60,
+    connect: async (url) => ({
+      url,
+      evaluate: async () => ({ ok: true, hidden: url.endsWith('/0'), ready: 'complete' }),
+      close() { closed.push(url); },
+    }),
+  });
+  assert.equal(pickedVis.target.title, 'Live Page');
+  assert.deepEqual(closed, ['ws://127.0.0.1:9222/0'], 'hidden fallback session must close when visible target found');
+  pickedVis.session.close();
+
+  // 3) All targets hang -> throws clear V8 blocked message and closes all temporary sessions
+  closed.length = 0;
+  await assert.rejects(
+    () =>
+      profMod.selectLivePerfTarget(targets, {
+        probeTimeoutMs: 60,
+        connect: async (url) => ({
+          url,
+          evaluate: () => new Promise(() => {}),
+          close() { closed.push(url); },
+        }),
+      }),
+    /WebSocket IO 握手成功.*V8 主线程阻塞.*1\+1 探活超时/
+  );
+  assert.deepEqual(closed, ['ws://127.0.0.1:9222/0', 'ws://127.0.0.1:9222/1'], 'all hung sessions must close without leak');
 });

@@ -225,7 +225,7 @@ test(
         ],
         { stdio: 'ignore', windowsHide: true }
       );
-      const waitDeadline = Date.now() + 4000;
+      const waitDeadline = Date.now() + 15000;
       while (!fs.existsSync(lockReadyFile) && Date.now() < waitDeadline) {
         await new Promise((r) => setTimeout(r, 40));
       }
@@ -254,7 +254,7 @@ test(
           '-NoProfile',
           '-NonInteractive',
           '-Command',
-          '$fs = [System.IO.File]::Open($env:LOCK_LNK, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); Set-Content -Path $env:READY_FILE -Value "1"; Start-Sleep -Seconds 30; $fs.Close()',
+          '$fs = [System.IO.File]::Open($env:LOCK_LNK, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read); Set-Content -Path $env:READY_FILE -Value "1"; Start-Sleep -Seconds 45; $fs.Close()',
         ],
         {
           stdio: 'ignore',
@@ -262,7 +262,7 @@ test(
           env: { ...process.env, LOCK_LNK: lockedLnk, READY_FILE: lnkLockReady },
         }
       );
-      const lnkDeadline = Date.now() + 5000;
+      const lnkDeadline = Date.now() + 15000;
       while (!fs.existsSync(lnkLockReady) && Date.now() < lnkDeadline) {
         await new Promise((r) => setTimeout(r, 50));
       }

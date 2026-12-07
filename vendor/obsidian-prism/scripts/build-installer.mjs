@@ -4,7 +4,7 @@
 // Supports SignPath Foundation two-step signing:
 //   Step 1: node scripts/build-installer.mjs --watcher-only --out dist/unsigned/obsidian-prism-watcher.exe
 //   (Sign obsidian-prism-watcher.exe via SignPath)
-//   Step 2: node scripts/build-installer.mjs --prebuilt-watcher dist/signed/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe
+//   Step 2: node scripts/build-installer.mjs --prebuilt-watcher dist/signed-watcher/obsidian-prism-watcher.exe --out dist/unsigned/obsidian-prism-installer.exe
 //   (Sign obsidian-prism-installer.exe via SignPath)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -17,7 +17,7 @@ import {
   cdp,
   VALIDATORS,
   createManifest,
-  resolveActiveConfigFile,
+  resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
   createInstallManifestPayload,
@@ -50,7 +50,7 @@ function resolveBuildVersion(overrideVersion = null) {
       }
     } catch {}
   }
-  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.0.9-beta.2');
+  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.0.9-beta.9');
   if (!parsed) {
     throw new Error(`Invalid package version for PE metadata: "${raw}"`);
   }
@@ -200,7 +200,7 @@ function buildInstaller({
       compileWatcherBinary({ csc, icoPath, stageDir, watcherOut: watcherPath, verInfo });
     }
 
-    const activeConfigFile = resolveActiveConfigFile(configPath);
+    const activeConfigPayload = resolveActiveConfigPayload(configPath);
     const optionalOmniTopEntries = collectOptionalOmniTopEntries();
     const watcherBytes = fs.readFileSync(watcherPath);
 
@@ -208,7 +208,7 @@ function buildInstaller({
       { name: 'obsidian-prism-watcher.exe', data: watcherBytes },
       { name: 'manifest.json', data: Buffer.from(manifestJson, 'utf8') },
       { name: 'style.css', data: Buffer.from(cdp.readCss(), 'utf8') },
-      { name: 'config.json', data: fs.readFileSync(activeConfigFile) },
+      { name: 'config.json', data: activeConfigPayload },
       { name: 'config.example.json', data: fs.readFileSync(path.join(ROOT_DIR, 'config.example.json')) },
       ...manifest.parts.map((part) => ({
         name: part,
@@ -216,7 +216,7 @@ function buildInstaller({
       })),
       ...optionalOmniTopEntries,
     ];
-    const nativeEntries = collectNativePluginEntries(activeConfigFile);
+    const nativeEntries = collectNativePluginEntries(activeConfigPayload);
     const installManifestPayload = createInstallManifestPayload({
       version: verInfo.version,
       installEntries: topEntries,

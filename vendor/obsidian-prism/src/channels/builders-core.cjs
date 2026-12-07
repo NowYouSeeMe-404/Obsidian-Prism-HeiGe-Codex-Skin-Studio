@@ -21,6 +21,7 @@ const {
   CHANNEL_OMNI_SIDEBAR_HOST_GUARD,
   CHANNEL_MAIN_FRAME_HOST_GUARD,
 } = require('./host-guard.cjs');
+const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
 const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
 function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
@@ -88,6 +89,13 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
   // 第二通道独立注入：绝不挤占静态主包 680KiB 配额，支持服务端 serverMeta 热同步与 codeHash 快速跳过重挂载
   function buildOmniClientExpression(serverMeta = null, customClientSource = null, opts = null) {
     const resolvedOpts = opts || (customClientSource && typeof customClientSource === 'object' ? customClientSource : null);
+    const explicitCfg = resolvedOpts && resolvedOpts.config && typeof resolvedOpts.config === 'object'
+      ? resolvedOpts.config
+      : (serverMeta && typeof serverMeta === 'object' && ('omniModule' in serverMeta || 'configVersion' in serverMeta || 'features' in serverMeta) ? serverMeta : null);
+    if (explicitCfg) {
+      const normCfg = reconcileConfigAliases(explicitCfg);
+      if (normCfg.omniModule === 'off' || normCfg.omniModule === false) return '';
+    }
     let minCode = '';
     let codeHash = '';
     if (typeof customClientSource === 'string') {
@@ -103,7 +111,7 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
     const hashJson = JSON.stringify(codeHash);
     const verJson = JSON.stringify(pluginVersion);
 
-    return `(() => {
+    return tagChannelExpressionHash(`(() => {
   try {
 ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
 
@@ -209,7 +217,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
   } catch (err) {
     return { ok: false, status: 'error', channel: 'omni', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
   }
-  })()`;
+  })()`, codeHash);
   }
 
   function buildSidebarI18nPrefix(i18nPath, targetLang) {
@@ -280,9 +288,12 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
   // 第三通道独立注入（Sidebar Studio）：绝不挤占静态主包 670KiB 配额，支持服务端 meta 热同步、codeHash 快速跳过与热启停卸载
   function buildSidebarStudioExpression(serverMeta = null, customClientSource = null, opts = null) {
     const resolvedOpts = opts || (customClientSource && typeof customClientSource === 'object' ? customClientSource : null);
-    const cfg = resolvedOpts && resolvedOpts.config && typeof resolvedOpts.config === 'object'
-      ? reconcileConfigAliases(resolvedOpts.config)
-      : readConfig();
+    const explicitCfg = resolvedOpts && resolvedOpts.config && typeof resolvedOpts.config === 'object'
+      ? resolvedOpts.config
+      : (serverMeta && typeof serverMeta === 'object' && ('sidebarStudio' in serverMeta || 'configVersion' in serverMeta || 'features' in serverMeta) ? serverMeta : null);
+    const normExplicitCfg = explicitCfg ? reconcileConfigAliases(explicitCfg) : null;
+    if (normExplicitCfg && normExplicitCfg.sidebarStudio !== 'on') return '';
+    const cfg = normExplicitCfg || readConfig();
     const targetLang = normalizeSidebarLocale9(cfg?.language || cfg?.lang || 'auto', detectSystemUiLocale);
     let minCode = '';
     let codeHash = '';
@@ -301,7 +312,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     const hashJson = serializeJsonForEval(codeHash);
     const verJson = serializeJsonForEval(pluginVersion);
 
-    return `(() => {
+    return tagChannelExpressionHash(`(() => {
   try {
 ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
 
@@ -429,7 +440,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
   } catch (err) {
     return { ok: false, status: 'error', channel: 'sidebar', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
   }
-  })()`;
+  })()`, codeHash);
   }
 
   function readCompiledInlineDiffClient(opts = null) {
@@ -467,9 +478,17 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     });
   }
 
-  // 第六通道独立注入（Inline Diff 展开预览 + 样式与右键菜单）：与 Channel 1 解耦，缺文件时安全返回 ''，支持 codeHash 幂等跳过与热重载
+  function shouldEnableInlineDiff(config = null) {
+    const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+    return cfg?.inlineDiff !== 'off' && cfg?.inlineDiff !== false;
+  }
+
+  // 第六通道独立注入（Inline Diff 展开预览 + 样式与右键菜单）：与 Channel 1 解耦，缺文件或 inlineDiff='off' 时安全返回 ''（0 B 零注入），支持 codeHash 幂等跳过与热重载
   function buildInlineDiffInjectExpression(config = null, opts = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+    if (!shouldEnableInlineDiff(cfg)) {
+      return '';
+    }
     let minCode = '';
     let codeHash = '';
     if (opts && typeof opts.customClientSource === 'string') {
@@ -487,7 +506,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     const bootCfgJson = serializeJsonForEval(cfg);
     const hashJson = serializeJsonForEval(codeHash);
 
-    return `(() => {
+    return tagChannelExpressionHash(`(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
@@ -516,7 +535,12 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
         return { ok: false, status: 'skipped-non-host' };
       }
-      const effectiveCfg = getLiveCfg() || bootCfg;
+      const liveCfg = getLiveCfg();
+      if (liveCfg && (liveCfg.inlineDiff === 'off' || liveCfg.inlineDiff === false)) {
+        cleanupInlineDiff();
+        return { ok: true, status: 'off', skippedByLiveCfg: true };
+      }
+      const effectiveCfg = liveCfg || bootCfg;
       const existing = window.__agPrismInlineDiff || globalThis.__agPrismInlineDiff;
       if (existing && !existing.getDebugState?.()?.destroyed && existing.__prismCodeHash === targetHash && typeof existing.sync === 'function') {
         try { existing.sync(effectiveCfg); } catch {}
@@ -554,13 +578,14 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   } catch (err) {
     return { ok: false, status: 'error', channel: 'inlineDiff', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
   }
-  })()`;
+  })()`, codeHash);
   }
 
   return {
     isSafeV2SidebarClientSource,
     buildOmniClientExpression,
     buildSidebarStudioExpression,
+    shouldEnableInlineDiff,
     buildInlineDiffInjectExpression,
   };
 }

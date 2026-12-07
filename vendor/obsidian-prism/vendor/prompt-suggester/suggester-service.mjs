@@ -40,15 +40,15 @@ const SYCOPHANTIC_PREFIX_RE =
 const BRACKET_PLACEHOLDER_RE =
   /\[[^\]\n]{1,24}(?:数据|结果|输出|日志|内容|路径|代码|data|result|output|log|path|here)[^\]\n]*\]/i;
 
-// 拦截用户自言自语式独白（例如“我先去看看”），仅保留面向 AI 的明确指令
+// 过滤独白
 const SELF_NARRATION_RE =
   /^(?:我(?:先|去|先去|现在去|去打开|去看看|去看下|去试下|去试试|自己去)|让我(?:先)?(?:去|自己去)|(?:let\s+me|i\s+will|i'll)\s+go\s+(?:check|look|test|try|open)\b)/i;
 
-// 严格互斥的简/繁高频特征字集合（不含简繁共用字）
+// 简/繁互斥特征字
 const SIMP_ONLY_RE = /[这们个说请让给对发会时过还开关验证设档实际显处点线与为么仅没记认种现动页选闭体国语]/g;
 const TRAD_ONLY_RE = /[這們個說請讓給對發會時過還開關驗證設檔實際顯處點線與為麼僅沒記認種現動頁選閉體國語]/g;
 
-// 西/法/德拉丁语系特征字符与常用词，避免西/法/德对话被误判覆写为英文
+// 西/法/德特征词
 const DE_DIACRITIC_RE = /[äöüßÄÖÜ]/g;
 const DE_WORD_RE =
   /\b(?:der|die|das|und|oder|nicht|bitte|für|mit|von|den|dem|ein|eine|einen|ist|sind|wir|ich|kann|prüfe|prüfen|führe|ausführen|behebe|beheben|fehler|datei|änderungen|weiter)\b/gi;
@@ -59,7 +59,7 @@ const ES_DIACRITIC_RE = /[¿¡ñÑáéíóúÁÉÍÓÚ]/g;
 const ES_WORD_RE =
   /\b(?:el|la|los|las|del|una|para|por|con|sin|pero|que|qué|cómo|esto|esta|este|favor|ejecuta|ejecutar|revisa|revisar|corrige|corregir|archivo|pruebas|prueba|código|errores|continúa|continuar)\b/gi;
 
-// 过滤非对话专用模型（嵌入、语音、图像/视频生成、审核等），并优先排序低延迟轻量对话模型
+// 过滤非对话模型并优先低延迟模型
 const NON_CHAT_MODEL_RE = new RegExp(
   [
     '(?:^|[-_/:.])(?:embedding|embeddings|rerank|moderation|whisper|tts|transcribe|imagen|dall-e|veo|sora|lyria|aqa)(?:$|[-_/:.\\d])',
@@ -121,7 +121,7 @@ function assertNoSymlinkSync(targetPath, label = 'path') {
   }
 }
 
-// 使用随机临时文件与 Windows 锁冲突退避重试实现原子写盘（对齐 translator-service.mjs）
+// 原子写盘（Windows 锁退避重试）
 function atomicWriteJsonSync(filePath, dataObj) {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
@@ -166,7 +166,7 @@ function sameUrlOrigin(u1, u2) {
   }
 }
 
-// 联合脱敏所有已知密钥与内置凭据正则，避免任意已保存渠道的 API Key 外泄
+// 联合脱敏所有密钥
 function redactWithKeys(text, keys = []) {
   const list = Array.isArray(keys)
     ? Array.from(new Set(keys.map((k) => String(k || '').trim()).filter(Boolean)))
@@ -182,7 +182,7 @@ function redactWithKeys(text, keys = []) {
 
 export function sanitizeSuggesterConfig(raw = {}) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  // Beta 功能严格 Fail-Closed：缺失 enabled 字段时一律默认为 false，杜绝残缺配置静默耗配额
+  // Fail-Closed：缺 enabled 默认 false
   const enabled = Boolean(src.enabled);
   const rawTtl = Number(src.ttlMinutes);
   const ttlMinutes = Number.isFinite(rawTtl)
@@ -505,21 +505,10 @@ export class PromptSuggesterService {
   }
 
   async _inspectAiBackend() {
+    const empty = () => ({ ready: false, tr: null, selectedProfileId: '', profileName: '', model: '', profiles: [], baseUrl: '', apiKey: '', protocol: 'openai-compat', allApiKeys: [] });
     const cfg = this.loadConfig();
     const tr = await this._resolveTranslator();
-    if (!tr || typeof tr._resolveEffectiveCredentials !== 'function') {
-      return {
-        ready: false,
-        tr: null,
-        selectedProfileId: '',
-        profileName: '',
-        model: '',
-        profiles: [],
-        baseUrl: '',
-        apiKey: '',
-        allApiKeys: [],
-      };
-    }
+    if (!tr || typeof tr._resolveEffectiveCredentials !== 'function') return empty();
     try {
       const sanitized =
         typeof tr.getSanitizedConfig === 'function' ? tr.getSanitizedConfig() : null;
@@ -591,29 +580,13 @@ export class PromptSuggesterService {
       );
 
       return {
-        ready: chosen.ok,
-        tr,
-        selectedProfileId,
-        profileName: String(chosen.profile?.name || '').trim(),
-        model: chosen.model,
-        profiles: suggesterProfiles,
-        baseUrl: String(chosen.creds?.baseUrl || '').trim(),
+        ready: chosen.ok, tr, selectedProfileId, profileName: String(chosen.profile?.name || '').trim(),
+        model: chosen.model, profiles: suggesterProfiles, baseUrl: String(chosen.creds?.baseUrl || '').trim(),
         apiKey: String(chosen.creds?.apiKey || '').trim(),
-        allApiKeys,
+        protocol: String(chosen.creds?.protocol || chosen.profile?.protocol || 'openai-compat'),
+        useProxy: chosen.creds?.useProxy !== false, allApiKeys,
       };
-    } catch {
-      return {
-        ready: false,
-        tr: null,
-        selectedProfileId: '',
-        profileName: '',
-        model: '',
-        profiles: [],
-        baseUrl: '',
-        apiKey: '',
-        allApiKeys: [],
-      };
-    }
+    } catch { return empty(); }
   }
 
   async getPublicState() {
@@ -621,18 +594,9 @@ export class PromptSuggesterService {
     const ai = await this._inspectAiBackend();
     return {
       ok: true,
-      config: {
-        ...cfg,
-        activeProfileId: ai.selectedProfileId || cfg.activeProfileId || '',
-      },
+      config: { ...cfg, activeProfileId: ai.selectedProfileId || cfg.activeProfileId || '' },
       profiles: ai.profiles,
-      backend: {
-        aiReady: ai.ready,
-        engine: ai.ready ? 'ai' : 'unconfigured',
-        profileId: ai.selectedProfileId,
-        profileName: ai.profileName,
-        model: ai.model,
-      },
+      backend: { aiReady: ai.ready, engine: ai.ready ? 'ai' : 'unconfigured', profileId: ai.selectedProfileId, profileName: ai.profileName, model: ai.model },
       cacheCount: this._memCache.size,
     };
   }
@@ -644,85 +608,52 @@ export class PromptSuggesterService {
 
     if (Array.isArray(payload?.profiles) && tr && typeof tr.saveConfig === 'function') {
       const prevStore = typeof tr.loadStore === 'function' ? tr.loadStore() : {};
-      const prevMap = new Map(
-        (Array.isArray(prevStore?.profiles) ? prevStore.profiles : []).map((p) => [p.id, p])
-      );
-
+      const prevMap = new Map((Array.isArray(prevStore?.profiles) ? prevStore.profiles : []).map((p) => [p.id, p]));
       const validIds = new Set();
       const providerSyncedProfiles = payload.profiles.map((p) => {
         const pid = String(p?.id || '').trim();
         if (pid) validIds.add(pid);
         const suggesterModel = typeof p?.model === 'string' ? p.model.trim() : '';
-        if (pid && suggesterModel) {
-          nextModelsByProfile[pid] = suggesterModel;
-        }
-
+        if (pid && suggesterModel) nextModelsByProfile[pid] = suggesterModel;
         const existingThoughtProf = prevMap.get(pid);
         const rawKey = typeof p?.apiKey === 'string' ? p.apiKey.trim() : '';
         let inheritedKey = '';
         if (!rawKey && p?.copyKeyFromId && !existingThoughtProf) {
           const srcProf = prevMap.get(p.copyKeyFromId);
-          if (srcProf && srcProf.apiKey && sameUrlOrigin(p?.baseUrl, srcProf.baseUrl)) {
-            inheritedKey = srcProf.apiKey;
-          }
+          if (srcProf && srcProf.apiKey && sameUrlOrigin(p?.baseUrl, srcProf.baseUrl)) inheritedKey = srcProf.apiKey;
         }
-
-        // 仅同步渠道基础凭据字段（id、name、baseUrl、apiKey）至共享配置，保留思考转译已选 model
-        const preservedThoughtModel = existingThoughtProf
-          ? existingThoughtProf.model
-          : suggesterModel || 'gpt-4o-mini';
-
+        const preservedThoughtModel = existingThoughtProf ? existingThoughtProf.model : suggesterModel || 'gpt-4o-mini';
         return {
-          id: pid,
-          name: p?.name,
-          baseUrl: p?.baseUrl,
-          model: preservedThoughtModel,
-          apiKey: rawKey || inheritedKey,
-          keepExistingKey: Boolean(p?.keepExistingKey !== false && !inheritedKey),
+          id: pid, name: p?.name, baseUrl: p?.baseUrl,
+          ...(p?.protocol || existingThoughtProf?.protocol ? { protocol: p?.protocol || existingThoughtProf?.protocol } : {}),
+          ...(p?.useProxy !== undefined ? { useProxy: Boolean(p.useProxy) } : existingThoughtProf?.useProxy !== undefined ? { useProxy: Boolean(existingThoughtProf.useProxy) } : {}),
+          ...(p?.clearApiKey === true ? { clearApiKey: true } : {}),
+          ...(p?.allowInsecureHttp !== undefined ? { allowInsecureHttp: Boolean(p.allowInsecureHttp) } : existingThoughtProf?.allowInsecureHttp !== undefined ? { allowInsecureHttp: Boolean(existingThoughtProf.allowInsecureHttp) } : {}),
+          model: preservedThoughtModel, apiKey: rawKey || inheritedKey, keepExistingKey: Boolean(p?.keepExistingKey !== false && !inheritedKey),
         };
       });
-
-      // 清理已被删除的渠道对应的独立模型记录
       for (const oldId of Object.keys(nextModelsByProfile)) {
         if (!validIds.has(oldId)) delete nextModelsByProfile[oldId];
       }
-
       const keptThoughtProfileId = providerSyncedProfiles.some((p) => p.id === prevStore?.activeProfileId)
-        ? prevStore.activeProfileId
-        : providerSyncedProfiles[0]?.id || 'default';
-
-      const saveRes = tr.saveConfig({
-        activeProfileId: keptThoughtProfileId,
-        profiles: providerSyncedProfiles,
-      });
-      if (saveRes && saveRes.ok === false) {
-        return { ok: false, error: saveRes.error || 'Failed to save profiles' };
-      }
+        ? prevStore.activeProfileId : providerSyncedProfiles[0]?.id || 'default';
+      const saveRes = tr.saveConfig({ activeProfileId: keptThoughtProfileId, profiles: providerSyncedProfiles });
+      if (saveRes && saveRes.ok === false) return { ok: false, error: saveRes.error || 'Failed to save profiles' };
     }
 
     const patch = { modelsByProfile: nextModelsByProfile };
     if (payload?.enabled !== undefined) patch.enabled = Boolean(payload.enabled);
     if (payload?.ttlMinutes !== undefined) patch.ttlMinutes = payload.ttlMinutes;
-    if (typeof payload?.activeProfileId === 'string') {
-      patch.activeProfileId = payload.activeProfileId;
-    }
+    if (typeof payload?.activeProfileId === 'string') patch.activeProfileId = payload.activeProfileId;
     this.saveConfig(patch);
     return this.getPublicState();
   }
 
   async fetchModels(payload = {}) {
     const ai = await this._inspectAiBackend();
-    if (!ai.tr || typeof ai.tr.fetchModels !== 'function') {
-      return { ok: false, error: 'Translator service unavailable' };
-    }
-    const lookupProfileId = String(
-      payload?.copyKeyFromId || payload?.profileId || ai.selectedProfileId || ''
-    ).trim();
-    const res = await ai.tr.fetchModels({
-      profileId: lookupProfileId,
-      baseUrl: payload?.baseUrl,
-      apiKey: payload?.apiKey,
-    });
+    if (!ai.tr || typeof ai.tr.fetchModels !== 'function') return { ok: false, error: 'Translator service unavailable' };
+    const lookupProfileId = String(payload?.copyKeyFromId || payload?.profileId || ai.selectedProfileId || '').trim();
+    const res = await ai.tr.fetchModels({ profileId: lookupProfileId, baseUrl: payload?.baseUrl, apiKey: payload?.apiKey, protocol: payload?.protocol });
     if (!res || !res.ok || !Array.isArray(res.models)) return res;
     const curated = curateChatModelList(res.models);
     return {
@@ -750,6 +681,7 @@ export class PromptSuggesterService {
       baseUrl: payload?.baseUrl,
       model: payload?.model || ai.model,
       apiKey: payload?.apiKey,
+      protocol: payload?.protocol,
     });
   }
 
@@ -783,9 +715,17 @@ export class PromptSuggesterService {
     return { ok: true, cleared, count: 0 };
   }
 
-  _getCache(key) {
+  _getCache(key, ttlMinutes = null) {
     if (!this._memCache.has(key)) return null;
     const val = this._memCache.get(key);
+    const rawTtl = ttlMinutes == null || ttlMinutes === '' ? NaN : Number(ttlMinutes);
+    const ttl = Number.isFinite(rawTtl) ? Math.max(1, Math.min(120, Math.round(rawTtl))) : this.loadConfig().ttlMinutes;
+    const ttlMs = (ttl || 15) * 60_000;
+    const ts = Number(val?.cachedAt ?? val?.createdAt ?? 0);
+    if (!ts || Date.now() - ts >= ttlMs) {
+      this._memCache.delete(key);
+      return null;
+    }
     this._memCache.delete(key);
     this._memCache.set(key, val);
     return val;
@@ -793,10 +733,10 @@ export class PromptSuggesterService {
 
   _setCache(key, val) {
     if (this._memCache.has(key)) this._memCache.delete(key);
-    this._memCache.set(key, val);
+    const entry = val && typeof val === 'object' ? { ...val, cachedAt: Number(val.cachedAt) || Date.now() } : { value: val, cachedAt: Date.now() };
+    this._memCache.set(key, entry);
     while (this._memCache.size > MAX_CACHE_ENTRIES) {
-      const oldest = this._memCache.keys().next().value;
-      this._memCache.delete(oldest);
+      this._memCache.delete(this._memCache.keys().next().value);
     }
   }
 
@@ -806,7 +746,7 @@ export class PromptSuggesterService {
       return { ok: false, reason: 'disabled', error: 'Prompt suggester is disabled' };
     }
     const ai = await this._inspectAiBackend();
-    if (!ai.ready || !ai.tr || typeof ai.tr._request !== 'function') {
+    if (!ai.ready || !ai.tr || (typeof ai.tr.requestChatCompletion !== 'function' && typeof ai.tr._request !== 'function')) {
       return { ok: false, reason: 'ai-not-configured' };
     }
 
@@ -822,12 +762,12 @@ export class PromptSuggesterService {
       v: 8,
       turns,
       lang: detectedLang,
-      engine: `${ai.baseUrl}|${ai.model}`,
+      engine: `${ai.baseUrl}|${ai.model}|${ai.protocol}`,
     });
     const cacheKey = crypto.createHash('sha256').update(cacheSeed).digest('hex').slice(0, 24);
 
     if (!forceRefresh) {
-      const hit = this._getCache(cacheKey);
+      const hit = this._getCache(cacheKey, cfg.ttlMinutes);
       if (hit && hit.suggestion) {
         return {
           ok: true,
@@ -870,62 +810,22 @@ export class PromptSuggesterService {
         content: `[SAMPLING_INSTRUCTION — DO NOT ANSWER AS ASSISTANT]\n${samplingInstruction}`,
       });
 
-      const headers = {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      };
-      if (ai.apiKey) {
-        headers.Authorization = `Bearer ${ai.apiKey}`;
+      const targetModel = ai.model, lowEffort = buildLowEffortParams(targetModel, ai.baseUrl), temp = forceRefresh ? 0.4 : 0.2;
+      let rawContent = '';
+      if (typeof ai.tr.requestChatCompletion === 'function') {
+        const cr = await ai.tr.requestChatCompletion({ baseUrl: ai.baseUrl, apiKey: ai.apiKey, protocol: ai.protocol, model: targetModel, messages: chatMessages, temperature: temp, maxTokens: 400, signal: abortCtl.signal, timeoutMs: 0, extraBody: lowEffort, maxResponseBytes: 256 * 1024, proxyOverride: ai.useProxy === false ? { proxyMode: 'direct' } : null });
+        if (!cr.ok) return { ok: false, reason: 'upstream-error', error: redactWithKeys(cr.error || `HTTP ${cr.status || 0}`, secretKeys) };
+        rawContent = cr.text || '';
+      } else {
+        const headers = { 'Content-Type': 'application/json', Accept: 'application/json', ...(ai.apiKey ? { Authorization: `Bearer ${ai.apiKey}` } : {}) };
+        const send = (inc) => ai.tr._request(`${ai.baseUrl}/chat/completions`, { method: 'POST', headers, redirect: 'error', signal: abortCtl.signal, body: JSON.stringify({ model: targetModel, stream: false, temperature: temp, max_tokens: 400, messages: chatMessages, ...(inc && lowEffort ? lowEffort : {}) }) });
+        let res = await send(Boolean(lowEffort));
+        if (!res.ok && lowEffort && (res.status === 400 || res.status === 422)) { try { await res.body?.cancel?.(); } catch {} res = await send(false); }
+        const rd = (n) => (typeof ai.tr._readResponseTextBounded === 'function' ? ai.tr._readResponseTextBounded(res, n) : res.text());
+        if (!res.ok) return { ok: false, reason: 'upstream-error', error: `HTTP ${res.status}: ${redactWithKeys((await rd(16384).catch(() => '')).slice(0, 160), secretKeys)}` };
+        const data = JSON.parse(await rd(256 * 1024));
+        rawContent = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.text || '';
       }
-
-      const targetModel = ai.model;
-      const lowEffort = buildLowEffortParams(targetModel, ai.baseUrl);
-      const sendOnce = (includeLowEffort) => {
-        const payload = {
-          model: targetModel,
-          stream: false,
-          temperature: forceRefresh ? 0.4 : 0.2,
-          max_tokens: 400,
-          messages: chatMessages,
-        };
-        if (includeLowEffort && lowEffort) {
-          Object.assign(payload, lowEffort);
-        }
-        return ai.tr._request(`${ai.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers,
-          redirect: 'error',
-          body: JSON.stringify(payload),
-          signal: abortCtl.signal,
-        });
-      };
-
-      let res = await sendOnce(Boolean(lowEffort));
-      if (!res.ok && lowEffort && (res.status === 400 || res.status === 422)) {
-        try {
-          await res.body?.cancel?.();
-        } catch {}
-        res = await sendOnce(false);
-      }
-
-      if (!res.ok) {
-        const errSnippet =
-          typeof ai.tr._readResponseTextBounded === 'function'
-            ? await ai.tr._readResponseTextBounded(res, 16384).catch(() => '')
-            : '';
-        return {
-          ok: false,
-          reason: 'upstream-error',
-          error: `HTTP ${res.status}: ${redactWithKeys(errSnippet.slice(0, 160), secretKeys)}`,
-        };
-      }
-
-      const rawBody =
-        typeof ai.tr._readResponseTextBounded === 'function'
-          ? await ai.tr._readResponseTextBounded(res, 256 * 1024)
-          : await res.text();
-      const data = JSON.parse(rawBody);
-      const rawContent = data?.choices?.[0]?.message?.content || data?.choices?.[0]?.text || '';
       if (/^\s*(?:NOTHING|NONE|NULL)\s*\.?\s*$/i.test(String(rawContent || ''))) {
         return { ok: false, reason: 'no-clear-step' };
       }

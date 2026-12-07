@@ -20,7 +20,7 @@ export const vendorModules = [
 export function compileStream(source, selectors) {
   if (!selectors || !['prose', 'conversation'].every(k => typeof selectors[k] === 'string' && selectors[k].length < 512)) throw new Error('Missing native stream selectors');
   const changes = [
-    [`S_CV = '[data-testid="conversation-view"]'`, `S_CV = ${JSON.stringify(selectors.conversation)}`],
+    [`S_CV = _ts('conversation-view')`, `S_CV = ${JSON.stringify(selectors.conversation)}`],
     [`const PROSE_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"] [data-markdown-root]';`, `const PROSE_SEL = ${JSON.stringify(selectors.prose)};`],
   ];
   for (const [before, after] of changes) {

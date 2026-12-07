@@ -17,7 +17,19 @@ import {
   writeFileAtomicSync,
 } from '../sidecars/daemon/main.mjs';
 import { sanitizeLogLine } from '../sidecars/daemon/redact.mjs';
-import { QuotaForceRefreshGuard, MIN_QUOTA_FORCE_REFRESH_COOLDOWN_MS } from '../src/daemon/quota-guard.mjs';
+import {
+  QuotaForceRefreshGuard,
+  MIN_QUOTA_FORCE_REFRESH_COOLDOWN_MS,
+  isValidQuotaSuccess,
+  quotaAccountHash,
+  runWithQuotaAccountContext,
+} from '../src/daemon/quota-guard.mjs';
+import {
+  openExternalFileSafe,
+  handleCustomCssOpen,
+  readCustomCssSafe,
+  createDefaultCustomCssTemplate,
+} from '../src/daemon/custom-css-loader.mjs';
 import { AntigravityClient } from '../vendor/pulse-dashboard/sidecars/panel/client.mjs';
 import { collectNativePluginEntries } from '../scripts/build-common.mjs';
 
@@ -474,7 +486,7 @@ test('security-daemon 5: _handleStorageAction refreshes on NaN updatedAt and pro
   }
 });
 
-test('security-daemon 6: writeFileAtomicSync rejects symlink parent directory and symlink target file (including before copyFileSync fallback)', () => {
+test('security-daemon 6: writeFileAtomicSync rejects symlink parent directory and symlink target file and never uses a destructive copy fallback', () => {
   const tmpRoot = makeTempDir('ag-prism-sec-atomic-');
   try {
     const realDir = path.join(tmpRoot, 'real-dir');
@@ -528,16 +540,10 @@ test('security-daemon 6: writeFileAtomicSync rejects symlink parent directory an
       assert.equal(fs.readFileSync(victimFile, 'utf8'), 'KEEP_INTACT');
     }
 
-    // 静态核验 Windows copyFileSync 回退分支前存在父目录与目标文件 lstatSync 符号链接守卫
-    const fsAtomicSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'daemon', 'fs-atomic.mjs'), 'utf8');
-    const copyIdx = fsAtomicSrc.indexOf('fs.copyFileSync(tmpPath, resolvedTarget)');
-    assert.ok(copyIdx > 0, '应保留 Windows copyFileSync 回退逻辑');
-    const beforeCopyWindow = fsAtomicSrc.slice(Math.max(0, copyIdx - 220), copyIdx);
-    assert.ok(
-      beforeCopyWindow.includes("assertNotSymlinkSync(dir, 'target directory')") &&
-        beforeCopyWindow.includes("assertNotSymlinkSync(resolvedTarget, 'target file')"),
-      'copyFileSync 回退前必须再次校验父目录与目标文件非符号链接'
-    );
+    const fsAtomicSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'utils', 'fs-atomic.cjs'), 'utf8');
+    const fsSafeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'utils', 'fs-safe.cjs'), 'utf8');
+    assert.equal(/fs(?:\.promises)?\.copyFile(?:Sync)?\(/.test(fsAtomicSrc + fsSafeSrc), false,
+      'Atomic writers must never truncate the original through a copy fallback');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
@@ -1316,12 +1322,16 @@ test('security-daemon 11 (#229 P1-2, P1-4, P2-4): WALLPAPER_BINDING 禁内联 To
 
     // 1) P1-2: _buildWallpaperExprForConfig 严禁将 initialWallpaperConfig / Bearer Token / mediaPath 内联到 NewDocument 表达式
     const capturedOpts = [];
+    const activeWpCfg = { ...daemon.cdp.DEFAULT_CONFIG, features: { wallpaper: true, mascot: false, ai: false } };
     const origBuildWp = daemon.cdp.buildWallpaperExpression;
+    const origShouldWp = daemon.cdp.shouldEnableWallpaper;
     daemon.cdp = {
       ...daemon.cdp,
+      readConfig: () => ({ ...activeWpCfg }),
+      shouldEnableWallpaper: (cfg) => origShouldWp(cfg || activeWpCfg),
       buildWallpaperExpression(cfg, opts) {
         capturedOpts.push(opts);
-        return origBuildWp(cfg, opts);
+        return origBuildWp(cfg || activeWpCfg, opts);
       },
     };
     const expr1 = daemon._buildWallpaperExprForConfig();
@@ -1645,22 +1655,26 @@ test('security-daemon 24: RetrieveUserQuotaSummary({ forceRefresh: true }) enfor
   assert.equal(first.body.forceRefresh, true);
   assert.equal(first.downgraded, false);
 
-  // 无缓存且仍在冷却期 -> 降级为非强制刷新（剥离 forceRefresh）
+  // 未拿到有效成功回包前（含 null / 空 groups / 空 buckets），再次 forceRefresh 绝不锁死 60s
   now += 15_000;
-  const noCacheDowngraded = guard.prepare({ forceRefresh: true, tag: 'x' });
-  assert.equal(noCacheDowngraded.action, 'forward');
-  assert.equal('forceRefresh' in noCacheDowngraded.body, false);
-  assert.equal(noCacheDowngraded.downgraded, true);
+  guard.recordSuccess(null);
+  guard.recordSuccess({ response: { groups: [] } });
+  guard.recordSuccess({ groups: [{ displayName: 'Gemini', buckets: [] }] });
+  const stillAllowed = guard.prepare({ forceRefresh: true, tag: 'x' });
+  assert.equal(stillAllowed.action, 'forward');
+  assert.equal(stillAllowed.body.forceRefresh, true);
+  assert.equal(stillAllowed.downgraded, false);
+  assert.equal(guard.getState('').remainingMs, 0);
 
-  // 写入缓存后冷却期内再次 forceRefresh -> 直接短路复用缓存
+  // 写入有效缓存后冷却期内再次 forceRefresh -> 直接短路复用缓存
   guard.recordSuccess({ credits: 42 });
   now += 15_000;
   const cachedHit = guard.prepare({ forceRefresh: true });
   assert.equal(cachedHit.action, 'cached');
   assert.deepEqual(cachedHit.result, { credits: 42 });
 
-  // 超过 60s 后再次放行 forceRefresh: true
-  now += 31_000;
+  // 超过 60s（从 recordSuccess 时间点算起）后再次放行 forceRefresh: true
+  now += 46_000;
   const afterCooldown = guard.prepare({ forceRefresh: true });
   assert.equal(afterCooldown.action, 'forward');
   assert.equal(afterCooldown.body.forceRefresh, true);
@@ -1686,7 +1700,15 @@ test('security-daemon 24: RetrieveUserQuotaSummary({ forceRefresh: true }) enfor
             parsed = { forceRefresh: /"forceRefresh"\s*:\s*true/.test(String(expr || '')) };
           }
           sentBodies.push(parsed);
-          return { ok: true, data: { userStatus: { cascadeModelConfigData: { clientModelConfigs: [{ label: `q-${sentBodies.length}` }] } }, seq: sentBodies.length } };
+          return {
+            ok: true,
+            data: {
+              response: {
+                groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }],
+              },
+              seq: sentBodies.length,
+            },
+          };
         },
       },
     },
@@ -1887,7 +1909,7 @@ test('Renderer quota cooldown follows the account and canonical scope across win
     return { pageId, detectedScopeKey, session: { evaluate: async expr => {
       if (expr.includes('"method":"GetUserStatus"')) return { ok: true, data: { userStatus: { email } } };
       sends.push(/"forceRefresh":true/.test(expr));
-      return { ok: true, data: { groups: [] } };
+      return { ok: true, data: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }] } };
     } } };
   }
   const quota = 'RetrieveUserQuotaSummary';
@@ -1929,4 +1951,507 @@ test('Renderer quota cooldown follows the account and canonical scope across win
   client.discover = async () => ({ mode: 'renderer-proxy' });
   try { await client.call(quota, { forceRefresh: true }); } finally { client.dispose(); }
   assert.deepEqual(sends.slice(3), [true, undefined]);
+});
+
+test('Issue #335: invokeRendererLsRpc preserves forceRefresh across failed/empty candidates and unverified windows', async () => {
+  let now = 300_000;
+  const daemon = new PrismDaemon({ quotaCooldownNow: () => now });
+  const tel = daemon.telemetrySubsystem;
+  const calls = [];
+  const makeCand = (pageId, mode, opts = {}) => ({
+    pageId,
+    sidebarDocument: 1,
+    _usageScopeVerified: opts.verified ?? true,
+    detectedScopeKey: '',
+    session: {
+      closed: false,
+      evaluate: async (expr) => {
+        const forceRefresh = /"forceRefresh":true/.test(expr);
+        calls.push({ pageId, forceRefresh, mode: typeof mode === 'function' ? 'fn' : mode });
+        const curMode = typeof mode === 'function' ? mode() : mode;
+        if (curMode === 'fail') return { ok: false, error: 'renderer_ls_unavailable' };
+        if (curMode === 'throw') throw new Error('cdp_disconnected');
+        if (curMode === 'empty') return { ok: true, data: { response: { groups: [] } } };
+        return {
+          ok: true,
+          data: {
+            response: {
+              groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.85 }] }],
+            },
+          },
+        };
+      },
+    },
+  });
+
+  // 1) Candidate 0 throws or returns empty -> Candidate 1 still receives forceRefresh: true
+  const cFail = makeCand('cand-fail', 'throw');
+  const cEmpty = makeCand('cand-empty', 'empty');
+  const cOk = makeCand('cand-ok', 'ok');
+  daemon._getRendererRpcCandidates = () => [cFail, cEmpty, cOk];
+  const res1 = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
+  assert.equal(res1.response.groups[0].buckets[0].remainingFraction, 0.85);
+  assert.deepEqual(calls, [
+    { pageId: 'cand-fail', forceRefresh: true, mode: 'throw' },
+    { pageId: 'cand-empty', forceRefresh: true, mode: 'empty' },
+    { pageId: 'cand-ok', forceRefresh: true, mode: 'ok' },
+  ]);
+
+  // 2) Single candidate returns empty { groups: [] } -> does NOT lock 60s cooldown; next manual forceRefresh keeps forceRefresh: true
+  calls.length = 0;
+  let phase = 'empty';
+  const cSingle = makeCand('cand-single', () => phase, { verified: false });
+  daemon._getRendererRpcCandidates = () => [cSingle];
+  const emptyRes = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
+  assert.deepEqual(emptyRes.response.groups, []);
+  assert.ok(emptyRes.fetchedAt > 0);
+  now += 2_000;
+  phase = 'ok';
+  const retryRes = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true });
+  assert.equal(retryRes.response.groups[0].buckets[0].remainingFraction, 0.85);
+  assert.deepEqual(calls.map((c) => c.forceRefresh), [true, true]);
+
+  // 3) Unverified non-strict window isolates per pageId and replays valid cache inside 60s instead of stripping to {}
+  calls.length = 0;
+  const u1 = makeCand('unv-1', 'ok', { verified: false });
+  const u2 = makeCand('unv-2', 'ok', { verified: false });
+  daemon._getRendererRpcCandidates = (routeOpts) => [routeOpts?.preferredEntry || u1];
+  const rU1a = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u1 });
+  now += 1_000;
+  const rU1b = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u1 });
+  const rU2 = await tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: u2 });
+  assert.equal(rU1b.fetchedAt, rU1a.fetchedAt, 'Same unverified pageId reuses valid cache inside 60s');
+  assert.equal(calls.length, 2, 'Distinct unverified pageIds must not share or block each other');
+  assert.equal(rU2.response.groups[0].buckets[0].remainingFraction, 0.85);
+  assert.deepEqual(calls.map((c) => [c.pageId, c.forceRefresh]), [['unv-1', true], ['unv-2', true]]);
+});
+
+test('security-daemon 28: openExternalFileSafe & handleCustomCssOpen block explorer comma/drive-relative injection, enforce darwin "--", and block symlink/junction/UNC realpath escapes', async () => {
+  const workDir = makeTempDir('prism-sec-open-css-');
+  const origRealpathSync = fs.realpathSync;
+  try {
+    const pluginDir = path.join(workDir, 'plugin');
+    fs.mkdirSync(pluginDir, { recursive: true });
+    const validCss = path.join(pluginDir, 'custom.css');
+    fs.writeFileSync(validCss, ':root { --prism-accent: #8b5cf6; }\n', 'utf8');
+    const realValidCss = origRealpathSync(validCss);
+
+    const commaCss = path.join(pluginDir, 'a,b.css');
+    fs.writeFileSync(commaCss, ':root { --comma: 1; }\n', 'utf8');
+
+    const spawnCalls = [];
+    const mockSpawn = (cmd, args, opts) => {
+      let unrefCalled = false;
+      spawnCalls.push({ cmd, args, opts, get unrefCalled() { return unrefCalled; } });
+      return { on() {}, unref() { unrefCalled = true; } };
+    };
+
+    // 1) win32 rejects explorer.exe comma argument splitting, drive-relative single-slash paths, and comma paths
+    const win32Rejected = [
+      '/select,C:\\Windows\\System32\\calc.exe,a.css',
+      '/foo/bar.css',
+      'C:\\temp\\a,b.css',
+      commaCss,
+    ];
+    for (const bad of win32Rejected) {
+      assert.equal(
+        openExternalFileSafe(bad, { platform: 'win32', allowInTest: true, spawnFn: mockSpawn }),
+        false,
+        `win32 must reject unsafe path: ${bad}`
+      );
+    }
+    assert.equal(spawnCalls.length, 0, 'rejected win32 paths must trigger 0 spawnFn calls');
+
+    // 2) darwin passes ['--', realPath] to open (prevents flag injection)
+    assert.equal(
+      openExternalFileSafe(validCss, { platform: 'darwin', allowInTest: true, spawnFn: mockSpawn }),
+      true
+    );
+    assert.equal(spawnCalls.length, 1);
+    assert.equal(spawnCalls[0].cmd, 'open');
+    assert.deepEqual(spawnCalls[0].args, ['--', realValidCss]);
+    assert.deepEqual(spawnCalls[0].opts, { detached: true, stdio: 'ignore', windowsHide: true });
+    assert.equal(spawnCalls[0].unrefCalled, true);
+
+    // 3) Real file symlink rejection (when OS permits file symlinks)
+    spawnCalls.length = 0;
+    const symCss = path.join(pluginDir, 'sym.css');
+    let fileSymCreated = false;
+    try {
+      fs.symlinkSync(validCss, symCss, 'file');
+      fileSymCreated = true;
+    } catch {}
+    if (fileSymCreated) {
+      assert.equal(
+        openExternalFileSafe(symCss, { platform: process.platform, allowInTest: true, spawnFn: mockSpawn }),
+        false,
+        'openExternalFileSafe must reject symlink target file'
+      );
+      assert.equal(spawnCalls.length, 0);
+    }
+
+    // 4) Real directory junction / dir symlink escape:
+    //    (a) Junction pointing to comma directory escapes into a comma realPath -> blocked by realPath re-validation on win32
+    const commaDir = path.join(workDir, 'dir,comma');
+    fs.mkdirSync(commaDir, { recursive: true });
+    fs.writeFileSync(path.join(commaDir, 'custom.css'), ':root { --j: 1; }\n', 'utf8');
+    const junctionToComma = path.join(workDir, 'clean-link');
+    let dirLinkCreated = false;
+    try {
+      fs.symlinkSync(commaDir, junctionToComma, process.platform === 'win32' ? 'junction' : 'dir');
+      dirLinkCreated = true;
+    } catch {}
+    if (dirLinkCreated) {
+      assert.equal(
+        openExternalFileSafe(path.join(junctionToComma, 'custom.css'), {
+          platform: 'win32',
+          allowInTest: true,
+          spawnFn: mockSpawn,
+        }),
+        false,
+        'win32 must reject junction whose realPath contains a comma'
+      );
+      assert.equal(spawnCalls.length, 0);
+
+      // (b) handleCustomCssOpen rejects symlink/junction pluginRoot
+      let openerCalled = 0;
+      const juncRes = await handleCustomCssOpen(
+        { getRootDir: () => junctionToComma },
+        { openExternalFile: () => { openerCalled += 1; return true; } }
+      );
+      assert.equal(juncRes.ok, false);
+      assert.equal(juncRes.status, 'rejected-symlink');
+      assert.equal(juncRes.blocked, true);
+      assert.equal(juncRes.opened, false);
+      assert.equal(openerCalled, 0);
+    }
+
+    // 5) Simulated ancestor junction/symlink UNC escape on realpathSync in openExternalFileSafe
+    spawnCalls.length = 0;
+    fs.realpathSync = (p, ...rest) => {
+      if (path.resolve(String(p)) === path.resolve(validCss)) {
+        return '\\\\attacker\\share\\custom.css';
+      }
+      return origRealpathSync(p, ...rest);
+    };
+    try {
+      assert.equal(
+        openExternalFileSafe(validCss, { platform: 'win32', allowInTest: true, spawnFn: mockSpawn }),
+        false,
+        'openExternalFileSafe must reject UNC realPath escape on win32'
+      );
+      assert.equal(
+        openExternalFileSafe(validCss, { platform: 'darwin', allowInTest: true, spawnFn: mockSpawn }),
+        false,
+        'openExternalFileSafe must reject UNC realPath escape on darwin'
+      );
+      assert.equal(spawnCalls.length, 0);
+    } finally {
+      fs.realpathSync = origRealpathSync;
+    }
+
+    // 6) Simulated UNC escape on realpathSync (rejected immediately in readCustomCssSafe, createDefaultCustomCssTemplate & handleCustomCssOpen)
+    let uncOpenerCalls = 0;
+    const absPluginDir = path.resolve(pluginDir);
+    const absValidCss = path.resolve(validCss);
+    fs.realpathSync = (p, ...rest) => {
+      const resolved = path.resolve(String(p));
+      if (resolved === absPluginDir || resolved === absValidCss) {
+        return resolved === absPluginDir
+          ? '\\\\attacker\\share\\prism'
+          : '\\\\attacker\\share\\prism\\custom.css';
+      }
+      return origRealpathSync(p, ...rest);
+    };
+    try {
+      const uncSnap = readCustomCssSafe(pluginDir);
+      assert.equal(uncSnap.status, 'rejected-symlink');
+      assert.equal(uncSnap.css, '');
+
+      const uncTmpl = createDefaultCustomCssTemplate(pluginDir);
+      assert.equal(uncTmpl.ok, false);
+      assert.equal(uncTmpl.status, 'rejected-symlink');
+
+      const uncOpenRes = await handleCustomCssOpen(
+        { getRootDir: () => pluginDir },
+        { openExternalFile: () => { uncOpenerCalls += 1; return true; } }
+      );
+      assert.equal(uncOpenRes.ok, false);
+      assert.equal(uncOpenRes.status, 'rejected-symlink');
+      assert.equal(uncOpenRes.blocked, true);
+      assert.equal(uncOpenRes.opened, false);
+      assert.equal(uncOpenerCalls, 0);
+    } finally {
+      fs.realpathSync = origRealpathSync;
+    }
+
+    // 6b) Direct UNC, NT device (\\?\, \\.\) & Windows relative/single-slash rootDir paths rejected without disk IO
+    for (const badRoot of ['\\\\attacker\\share\\prism', '//attacker/share/prism', '\\\\?\\C:\\temp', '\\\\.\\PhysicalDrive0']) {
+      assert.equal(readCustomCssSafe(badRoot).status, 'rejected-symlink', `readCustomCssSafe must reject ${badRoot}`);
+      const tmplBad = createDefaultCustomCssTemplate(badRoot);
+      assert.equal(tmplBad.ok, false, `createDefaultCustomCssTemplate must reject ${badRoot}`);
+      assert.equal(tmplBad.status, 'invalid-root');
+    }
+    if (process.platform === 'win32') {
+      for (const winBad of ['\\foo\\bar', '/foo/bar', 'C:relative']) {
+        assert.equal(readCustomCssSafe(winBad).status, 'rejected-symlink', `readCustomCssSafe(win32) must reject ${winBad}`);
+        assert.equal(createDefaultCustomCssTemplate(winBad).ok, false, `createDefaultCustomCssTemplate(win32) must reject ${winBad}`);
+      }
+    }
+
+    // 7) Clean normal handleCustomCssOpen succeeds and passes resolved realPath to opener
+    const openedPaths = [];
+    const okRes = await handleCustomCssOpen(
+      { getRootDir: () => pluginDir },
+      { openExternalFile: (p) => { openedPaths.push(p); return true; } }
+    );
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.opened, true);
+    assert.equal(okRes.blocked, false);
+    assert.equal(okRes.status, 'active');
+    assert.deepEqual(openedPaths, [realValidCss]);
+  } finally {
+    fs.realpathSync = origRealpathSync;
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test('security-daemon 29: assertNoSymlink allows verified macOS /var, /tmp & /etc system symlinks while rejecting nested, hardlinked, mismatched, and non-darwin symlinks', async () => {
+  const { assertNoSymlink } = await import('../src/security/net-guard.mjs');
+  const makeMockFs = ({ links = new Map(), dirs = new Set(), files = new Set(), nlinks = new Map(), realpathThrows = new Set() } = {}) => ({
+    lstatSync(p) {
+      if (links.has(p)) return { isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false, nlink: 1 };
+      if (dirs.has(p)) return { isSymbolicLink: () => false, isDirectory: () => true, isFile: () => false, nlink: 1 };
+      if (files.has(p)) return { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true, nlink: nlinks.get(p) ?? 1 };
+      const err = new Error(`ENOENT: ${p}`);
+      err.code = 'ENOENT';
+      throw err;
+    },
+    statSync(p) {
+      const real = links.get(p) || p;
+      if (dirs.has(real)) return { isSymbolicLink: () => false, isDirectory: () => true, isFile: () => false, nlink: 1 };
+      if (files.has(real)) return { isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true, nlink: nlinks.get(real) ?? 1 };
+      const err = new Error(`ENOENT: ${p}`);
+      err.code = 'ENOENT';
+      throw err;
+    },
+    realpathSync(p) {
+      if (realpathThrows.has(p)) throw new Error(`EACCES: ${p}`);
+      return links.get(p) || p;
+    },
+  });
+
+  // 1) macOS standard /var -> /private/var, /tmp -> /private/tmp, /etc -> /private/etc prefixes succeed for regular files & dirs underneath
+  const macFs = makeMockFs({
+    links: new Map([
+      ['/var', '/private/var'],
+      ['/tmp', '/private/tmp'],
+      ['/etc', '/private/etc'],
+      ['/var/folders/evil-link', '/etc'],
+    ]),
+    dirs: new Set(['/private', '/private/var', '/private/tmp', '/private/etc', '/var/folders', '/var/folders/xx', '/tmp/prism', '/etc/prism']),
+    files: new Set(['/var/folders/xx/config.json', '/var/folders/xx/hardlinked.json', '/tmp/prism/state.json', '/etc/prism/hosts.json']),
+    nlinks: new Map([['/var/folders/xx/hardlinked.json', 2]]),
+  });
+
+  assert.equal(assertNoSymlink('/var/folders/xx/config.json', { platform: 'darwin', fsOps: macFs }), '/var/folders/xx/config.json');
+  assert.equal(assertNoSymlink('/tmp/prism/state.json', { platform: 'darwin', fsOps: macFs }), '/tmp/prism/state.json');
+  assert.equal(assertNoSymlink('/etc/prism/hosts.json', { platform: 'darwin', fsOps: macFs }), '/etc/prism/hosts.json');
+  assert.equal(assertNoSymlink('/var/folders/xx', { expectDir: true, platform: 'darwin', fsOps: macFs }), '/var/folders/xx');
+  assert.equal(assertNoSymlink('/var', { expectDir: true, platform: 'darwin', fsOps: macFs }), '/var');
+
+  // 2) Nested symlink and hardlinked leaf inside /var/folders MUST still be rejected on darwin
+  assert.throws(
+    () => assertNoSymlink('/var/folders/evil-link/passwd', { platform: 'darwin', fsOps: macFs }),
+    /Refusing symbolic link path: \/var\/folders\/evil-link/
+  );
+  assert.throws(
+    () => assertNoSymlink('/var/folders/xx/hardlinked.json', { platform: 'darwin', fsOps: macFs }),
+    /Refusing unsafe non-regular or hardlinked target/
+  );
+  // 3) Calling assertNoSymlink('/var') expecting a regular file MUST still fail
+  assert.throws(
+    () => assertNoSymlink('/var', { expectDir: false, platform: 'darwin', fsOps: macFs }),
+    /Refusing unsafe non-regular/
+  );
+  // 4) Spoofed /var symlink or realpathSync failure MUST be rejected even on darwin
+  const spoofFs = makeMockFs({
+    links: new Map([['/var', '/attacker/var']]),
+    dirs: new Set(['/attacker/var']),
+    files: new Set(['/var/test.json']),
+  });
+  assert.throws(
+    () => assertNoSymlink('/var/test.json', { platform: 'darwin', fsOps: spoofFs }),
+    /Refusing symbolic link path: \/var/
+  );
+  const brokenRealpathFs = makeMockFs({
+    links: new Map([['/var', '/private/var']]),
+    files: new Set(['/var/test.json']),
+    realpathThrows: new Set(['/var']),
+  });
+  assert.throws(
+    () => assertNoSymlink('/var/test.json', { platform: 'darwin', fsOps: brokenRealpathFs }),
+    /Refusing symbolic link path: \/var/
+  );
+  // 5) Non-darwin platforms MUST reject /var symlink
+  assert.throws(
+    () => assertNoSymlink('/var/folders/xx/config.json', { platform: 'linux', fsOps: macFs }),
+    /Refusing symbolic link path: \/var/
+  );
+});
+
+test('P1-3: isValidQuotaSuccess rejects empty response/groups/missing 5h-weekly windows and accepts valid zero remainingFraction', () => {
+  assert.equal(isValidQuotaSuccess(null), false);
+  assert.equal(isValidQuotaSuccess({}), false);
+  assert.equal(isValidQuotaSuccess({ error: 'boom' }), false);
+  assert.equal(isValidQuotaSuccess({ ok: false, response: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.5 }] }] } }), false);
+  assert.equal(isValidQuotaSuccess({ response: null }), false);
+  assert.equal(isValidQuotaSuccess({ response: {} }), false);
+  assert.equal(isValidQuotaSuccess({ response: { groups: [] } }), false);
+  assert.equal(isValidQuotaSuccess({ groups: [] }), false);
+  assert.equal(isValidQuotaSuccess({ buckets: [] }), false);
+  assert.equal(
+    isValidQuotaSuccess({ response: { groups: [{ displayName: 'x', buckets: [{ window: 'daily', remainingFraction: 0.5 }] }] } }),
+    false
+  );
+  assert.equal(
+    isValidQuotaSuccess({ groups: [{ displayName: 'x', buckets: [{ window: 'monthly', bucketId: 'gemini-5h', remainingFraction: 0.5 }] }] }),
+    false
+  );
+
+  // Legitimate 0 remainingFraction in 5h or weekly window MUST be accepted
+  const zeroQuota = {
+    response: {
+      groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0 }] }],
+    },
+  };
+  assert.equal(isValidQuotaSuccess(zeroQuota), true);
+  assert.equal(
+    isValidQuotaSuccess({ response: { groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-weekly', remainingFraction: 0 }] }] } }),
+    true
+  );
+
+  let now = 50_000;
+  const guard = new QuotaForceRefreshGuard({ now: () => now });
+  guard.recordSuccess({ response: {} }, 'ctx');
+  guard.recordSuccess({ groups: [] }, 'ctx');
+  guard.recordSuccess({ response: { groups: [{ displayName: 'x', buckets: [{ window: 'daily', remainingFraction: 0.5 }] }] } }, 'ctx');
+  assert.equal(guard.getState('ctx').remainingMs, 0);
+  assert.equal(guard.prepare({ forceRefresh: true }, 'ctx').action, 'forward');
+
+  guard.recordSuccess(zeroQuota, 'ctx');
+  now += 5_000;
+  const cachedZero = guard.prepare({ forceRefresh: true }, 'ctx');
+  assert.equal(cachedZero.action, 'cached');
+  assert.deepEqual(cachedZero.result, zeroQuota);
+});
+
+test('P1-4: invokeRendererLsRpc isolates dual accounts in local scope, prevents cross-account fallback & keeps pageId compatibility', async () => {
+  let now = 600_000;
+  const daemon = new PrismDaemon({ quotaCooldownNow: () => now });
+  const tel = daemon.telemetrySubsystem;
+  const evalCalls = [];
+
+  const makeEntry = (pageId, email, remaining, opts = {}) => ({
+    pageId,
+    sidebarDocument: 1,
+    _usageScopeVerified: opts.verified ?? true,
+    detectedScopeKey: '',
+    session: {
+      closed: false,
+      evaluate: async (expr) => {
+        const isUser = expr.includes('"method":"GetUserStatus"');
+        const forceRefresh = /"forceRefresh":true/.test(expr);
+        evalCalls.push({ pageId, method: isUser ? 'GetUserStatus' : 'RetrieveUserQuotaSummary', forceRefresh });
+        if (opts.failOnQuota && !isUser) return { ok: false, error: 'renderer_ls_unavailable' };
+        if (isUser) return { ok: true, data: { userStatus: { email } } };
+        return {
+          ok: true,
+          data: {
+            response: {
+              groups: [{ displayName: 'Gemini', buckets: [{ bucketId: 'gemini-5h', remainingFraction: remaining }] }],
+            },
+          },
+        };
+      },
+    },
+  });
+
+  const winA = makeEntry('win-a', 'alice@example.test', 0.15);
+  const winB = makeEntry('win-b', 'bob@example.test', 0.95);
+  const winU = makeEntry('win-u', '', 0.55);
+
+  // Stamp verified quotaAccountHash via GetUserStatus on winA & winB
+  await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winA, strictEntry: true });
+  await tel.invokeRendererLsRpc('GetUserStatus', {}, { preferredEntry: winB, strictEntry: true });
+  const hashA = quotaAccountHash('alice@example.test');
+  const hashB = quotaAccountHash('bob@example.test');
+  assert.equal(winA.quotaAccountHash, hashA);
+  assert.equal(winB.quotaAccountHash, hashB);
+
+  // 1) Even when winB leads candidates, Account A context skips winB and routes strictly to winA
+  evalCalls.length = 0;
+  daemon._getRendererRpcCandidates = () => [winB, winA];
+  const resA = await runWithQuotaAccountContext(
+    { accountHash: hashA, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
+  );
+  assert.equal(resA.response.groups[0].buckets[0].remainingFraction, 0.15);
+  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
+
+  // Seed Account B cache so we verify Account A also never replays B's cache
+  await runWithQuotaAccountContext(
+    { accountHash: hashB, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
+  );
+
+  // 2) When winA fails, Account A MUST NOT fall back to winB or unknown-identity winU
+  now += 61_000;
+  evalCalls.length = 0;
+  const winAFailing = makeEntry('win-a', 'alice@example.test', 0.15, { failOnQuota: true });
+  winAFailing.quotaAccountHash = hashA;
+  daemon._getRendererRpcCandidates = () => [winAFailing, winB, winU];
+  await assert.rejects(
+    () => runWithQuotaAccountContext(
+      { accountHash: hashA, scopeKey: 'local' },
+      () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { scopeKey: 'local' })
+    ),
+    /renderer_ls_unavailable/
+  );
+  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
+
+  // Without explicit ALS expectedAccountHash, failed winA also blocks fallback to winB
+  evalCalls.length = 0;
+  daemon._getRendererRpcCandidates = () => [winAFailing, winB];
+  await assert.rejects(
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    /renderer_ls_unavailable/
+  );
+  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-a']);
+
+  // 3) Original unknown-identity window with pageId works via preferredEntry and stays isolated from winU2
+  const winU2 = makeEntry('win-u2', '', 0.44);
+  evalCalls.length = 0;
+  daemon._getRendererRpcCandidates = () => [winU, winU2];
+  const resU1 = await runWithQuotaAccountContext(
+    { accountHash: hashA, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU, scopeKey: 'local' })
+  );
+  assert.equal(resU1.response.groups[0].buckets[0].remainingFraction, 0.55);
+  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-u']);
+
+  now += 1_000;
+  const resU1Cached = await runWithQuotaAccountContext(
+    { accountHash: hashA, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU, scopeKey: 'local' })
+  );
+  assert.equal(resU1Cached.fetchedAt, resU1.fetchedAt);
+  assert.equal(evalCalls.length, 1);
+
+  const resU2 = await runWithQuotaAccountContext(
+    { accountHash: hashA, scopeKey: 'local' },
+    () => tel.invokeRendererLsRpc('RetrieveUserQuotaSummary', { forceRefresh: true }, { preferredEntry: winU2, scopeKey: 'local' })
+  );
+  assert.equal(resU2.response.groups[0].buckets[0].remainingFraction, 0.44);
+  assert.deepEqual(evalCalls.map((c) => c.pageId), ['win-u', 'win-u2']);
 });

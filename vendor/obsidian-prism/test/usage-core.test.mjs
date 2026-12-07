@@ -1142,9 +1142,9 @@ test('PR #19: isMainEntry handles Windows Junction / symlinked CLI entrypoints i
     });
     assert.deepEqual(JSON.parse(cliOut), [], 'CLI invoked via junction/symlink must enter CLI main branch and output JSON batches');
 
-    // Security redline preserved in src/daemon/fs-atomic.mjs
-    const fsAtomicSrc = fs.readFileSync(path.resolve(daemonDir, '..', '..', 'src', 'daemon', 'fs-atomic.mjs'), 'utf8');
-    assert.ok(fsAtomicSrc.includes('assertNotSymlinkSync'), 'assertNotSymlinkSync security boundary must remain intact in src/daemon/fs-atomic.mjs');
+    // Security redline preserved in src/utils/fs-atomic.cjs
+    const fsAtomicSrc = fs.readFileSync(path.resolve(daemonDir, '..', '..', 'src', 'utils', 'fs-atomic.cjs'), 'utf8');
+    assert.ok(fsAtomicSrc.includes('assertNotSymlinkSync'), 'assertNotSymlinkSync security boundary must remain intact in src/utils/fs-atomic.cjs');
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -4200,7 +4200,7 @@ test('Smoked Obsidian Wave 1: home-studio-panel renders pure createElementNS SVG
   }
 });
 
-test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 8-language toolbar toggle, SVG icon, focus preservation, and localStorage persistence', async () => {
+test('Home Studio labels retained session usage as history across all 9 locales with explanatory tooltip and preserves active-only filter', async () => {
   const fs = require('node:fs');
   const homeStudioPanel = require('../home-studio-panel.js');
   const i18nLocales = require('../i18n-locales.js');
@@ -4250,25 +4250,26 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
   assert.equal(actAgg.tokens, 1600, 'Active-only mode must exclude both archived main and its inherited subagent');
   assert.equal(actAgg.calls, 3);
 
-  const EXPECTED_8 = {
-    'zh-CN': { all: '含归档', active: '仅当前', kA: '当前', kH: '归档' },
-    'zh-TW': { all: '含歸檔', active: '僅當前', kA: '當前', kH: '歸檔' },
-    en: { all: 'All', active: 'Current', kA: 'Active', kH: 'Archived' },
-    ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: 'アーカイブ' },
-    ko: { all: '보관 포함', active: '현재만', kA: '현재', kH: '보관' },
-    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Archiv.' },
-    fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Archiv.' },
-    de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Archiv.' },
+  const expectedLabels = {
+    'zh-CN': { all: '含历史', active: '仅当前', kA: '当前', kH: '历史', hint: '包含已删除及离线归档会话的历史用量，用于保持总统计连续' },
+    'zh-TW': { all: '含歷史', active: '僅當前', kA: '當前', kH: '歷史', hint: '包含已刪除及離線封存工作階段的歷史用量，用於維持總統計連續' },
+    en: { all: 'All', active: 'Current', kA: 'Active', kH: 'History', hint: 'Includes usage from deleted and archived sessions to keep totals continuous' },
+    ja: { all: '履歴含む', active: '現在のみ', kA: '現在', kH: '履歴', hint: '削除済み・アーカイブ済みセッションの履歴使用量を含め、累計を連続して集計します' },
+    ko: { all: '이력 포함', active: '현재만', kA: '현재', kH: '이력', hint: '삭제되거나 보관된 세션의 이력 사용량을 포함해 누적 통계를 연속으로 유지합니다' },
+    es: { all: 'Todo', active: 'Actuales', kA: 'Activas', kH: 'Hist.', hint: 'Incluye el uso de sesiones eliminadas y archivadas para mantener el total continuo' },
+    fr: { all: 'Tout', active: 'Actuelles', kA: 'Actives', kH: 'Hist.', hint: 'Inclut l’utilisation des sessions supprimées et archivées pour garder un total continu' },
+    de: { all: 'Alle', active: 'Aktuell', kA: 'Aktiv', kH: 'Verlauf', hint: 'Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik' },
+    tr: { all: 'Tümü', active: 'Geçerli', kA: 'Etkin', kH: 'Geçmiş', hint: 'Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir' },
   };
-  const NON_CJK = new Set(['en', 'es', 'fr', 'de']);
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
   const HAN_RE = /[\u4E00-\u9FFF]/;
 
   const prevWin = globalThis.window;
   const prevDoc = globalThis.document;
   const prevLs = globalThis.localStorage;
   try {
-    // 2) Panel stamping/clearing of archived flag, SVG toggle, focus restoration, persistence, and 8-language verification
-    for (const [lang, exp] of Object.entries(EXPECTED_8)) {
+    // 2) Panel stamping/clearing of archived flag, SVG toggle, focus restoration, persistence, and 9-language verification
+    for (const [lang, exp] of Object.entries(expectedLabels)) {
       const storeMem = new Map();
       const key = `test:scope-toggle:rollup:${lang}`;
       storeMem.set(key, JSON.stringify({
@@ -4305,8 +4306,8 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
         isDestroyed: () => false,
         getHomeLayout: () => 'studio',
         getLang: () => lang,
-        // Verify STUDIO_FB fallback directly for zh-CN/en/de and i18nLocales uiText for all others
-        uiText: (l) => (lang === 'en' ? {} : i18nLocales.getUiStrings(l)),
+        // Exercise built-in STUDIO_FB fallback directly for zh-CN/en/tr and i18nLocales uiText for all others
+        uiText: (l) => (lang === 'zh-CN' || lang === 'en' || lang === 'tr' ? {} : i18nLocales.getUiStrings(l)),
         getDisplayName: () => 'Dev',
         ensureHooks: () => ({ store: { getState: () => ({ trajectorySummaries: { summaries: { [liveMain.cascadeId]: { stepCount: 10, lastModifiedTime: { seconds: nowSec } } } } }) }, svc: {} }),
         canMountRealCanvas: () => false,
@@ -4324,6 +4325,7 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       assert.ok(tg1, `Scope toggle must render inside .ag-cs-home-head-right (${lang})`);
       assert.equal(tg1.getAttribute('aria-pressed'), 'false');
       assert.equal(tg1.textContent, exp.all, `Cumulative toggle label mismatch for ${lang}`);
+      assert.equal(tg1.title, `${exp.all} / ${exp.active} · ${exp.hint}`, `Toggle tooltip must include localized history explanation (${lang})`);
       assert.equal(uiFromLocales.homeScopeAll, exp.all, `i18n homeScopeAll mismatch for ${lang}`);
       assert.equal(uiFromLocales.homeScopeActive, exp.active, `i18n homeScopeActive mismatch for ${lang}`);
       assert.equal(uiFromLocales.homeScopeActiveCount, exp.kA, `i18n homeScopeActiveCount mismatch for ${lang}`);
@@ -4335,13 +4337,19 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       assert.equal(svgEl?.getAttribute('focusable'), 'false');
       assert.equal(pathEl?.getAttribute('d'), 'M7 10h14l-4-4m0 8H3l4 4');
 
+      const val1 = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-value');
       const sub1 = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-sub');
+      assert.equal(val1?.textContent, '2');
       assert.equal(sub1?.tagName, 'SPAN', 'Sessions KPI subtitle must be a static <span>');
       assert.equal(sub1?.textContent, `${exp.kA} 1 · ${exp.kH} 1`, `Sessions breakdown subtitle mismatch for ${lang}`);
+      assert.ok(sub1.title.includes(sub1.textContent) && sub1.title.includes(exp.hint), `Sessions subtitle tooltip must include history label and explanation (${lang})`);
+      assert.equal(val1.title, sub1.title, `Sessions KPI value tooltip must match subtitle tooltip (${lang})`);
       if (NON_CJK.has(lang)) {
         assert.equal(HAN_RE.test(tg1.textContent), false, `Toggle text must have zero Han chars in ${lang}`);
+        assert.equal(HAN_RE.test(tg1.title), false, `Toggle title must have zero Han chars in ${lang}`);
         assert.equal(HAN_RE.test(tg1.getAttribute('aria-label') || ''), false, `Toggle aria-label must have zero Han chars in ${lang}`);
         assert.equal(HAN_RE.test(sub1.textContent), false, `Sessions subtitle must have zero Han chars in ${lang}`);
+        assert.equal(HAN_RE.test(sub1.title), false, `Sessions title must have zero Han chars in ${lang}`);
       }
 
       tg1.focus();
@@ -4349,6 +4357,7 @@ test('PR #41: Home Studio distinguishes cumulative vs active-only sessions with 
       const tg2 = dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]');
       assert.equal(tg2?.getAttribute('aria-pressed'), 'true');
       assert.equal(tg2?.textContent, exp.active, `Active-only toggle label mismatch for ${lang}`);
+      assert.equal(dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-value')?.textContent, '1');
       assert.equal(storeMem.get('ag-prism:homeSessionScope.v1'), 'active');
       assert.equal(dom.doc.activeElement, tg2, `Focus must be restored across re-render (${lang})`);
       if (NON_CJK.has(lang)) assert.equal(HAN_RE.test(tg2.textContent), false, `Active toggle text must have zero Han chars in ${lang}`);

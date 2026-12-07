@@ -216,12 +216,12 @@ export class MachineTranslateClient {
 
   async planRoutes(override = null) {
     const mode = this._getProxyMode(override) || 'auto';
-    const directs = [{ id: 'google:direct', engine: 'google', channel: 'direct', proxy: null }, { id: 'bing:direct', engine: 'bing', channel: 'direct', proxy: null }];
+    const directs = [{ id: 'google:direct', engine: 'google', channel: 'direct', proxy: null, proxyMode: mode }, { id: 'bing:direct', engine: 'bing', channel: 'direct', proxy: null, proxyMode: mode }];
     if (mode === 'direct') return directs;
     const [gP, bP] = await Promise.all([this._resolveProxy(GTX_PROBE, override), this._resolveProxy(BING_PAGE, override)]);
     const proxied = [];
-    if (gP) proxied.push({ id: 'google:proxy', engine: 'google', channel: 'proxy', proxy: gP });
-    if (bP) proxied.push({ id: 'bing:proxy', engine: 'bing', channel: 'proxy', proxy: bP });
+    if (gP) proxied.push({ id: 'google:proxy', engine: 'google', channel: 'proxy', proxy: gP, proxyMode: mode });
+    if (bP) proxied.push({ id: 'bing:proxy', engine: 'bing', channel: 'proxy', proxy: bP, proxyMode: mode });
     return mode === 'custom' ? proxied : [...proxied, ...directs];
   }
 
@@ -239,7 +239,7 @@ export class MachineTranslateClient {
     if (!this._sendRequest) throw new Error('Machine translate transport unavailable');
     const ab = this._makeAbort(ms, sig);
     try {
-      return await this._sendRequest({ url: safeUrl, init: { ...init, redirect: 'error', signal: ab.signal }, channel: route.channel, proxy: route.proxy, engine: route.engine, routeId: route.id });
+      return await this._sendRequest({ url: safeUrl, init: { ...init, redirect: 'error', signal: ab.signal }, channel: route.channel, proxy: route.proxy, engine: route.engine, routeId: route.id, proxyMode: route.proxyMode });
     } finally { ab.cleanup(); }
   }
 

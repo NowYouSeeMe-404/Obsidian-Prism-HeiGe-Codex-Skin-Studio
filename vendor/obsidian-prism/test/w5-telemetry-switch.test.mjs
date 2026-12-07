@@ -881,3 +881,99 @@ test('Narrow-pane context-card clamping prevents left-edge sidebar clipping and 
     ctrl.destroy();
   }
 });
+
+test('Global quota sync prevents stale weekly % flash across conversations and respects expired resetAt', async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const env = createSwitchMockEnv({ initialCid: CID_A });
+  let activeCid = CID_A;
+  const now = Date.now();
+  const futureReset = new Date(now + 4 * 86400_000).toISOString();
+  const pastReset = new Date(now - 5000).toISOString();
+
+  const convSnaps = new Map([
+    [CID_A, {
+      ...makeSnap({ model: 'Gemini 4 Neon (High)', usedFraction: 0.3 }),
+      quotaContext: 'acct-shared',
+      quotaUpdatedAt: new Date(now - 3600_000).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.95, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.48, expired: false, resetAt: futureReset },
+        },
+      }],
+    }],
+    [CID_B, {
+      ...makeSnap({ model: 'Gemini 4 Hydrogen (High)', usedFraction: 0.4 }),
+      quotaContext: 'acct-shared',
+      quotaUpdatedAt: new Date(now).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.78, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.94, expired: false, resetAt: futureReset },
+        },
+      }],
+    }],
+  ]);
+
+  let pending = [];
+  env.win.__agPrismMetricsCall = (raw) => {
+    const req = JSON.parse(raw);
+    const snap = convSnaps.get(req.input.conversationId || activeCid);
+    pending.push(() => env.win.__agPrismMetricsResolve?.(req.id, snap));
+  };
+
+  const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+  try {
+    ctrl.sync({ telemetryModule: 'on', language: 'en', telemetryQuotaMode: 'both' });
+    while (pending.length) pending.shift()();
+    await sleep(25);
+
+    const sr = env.doc.getElementById('ag-prism-pulse-bar').shadowRoot;
+    assert.equal(sr.getElementById('week-balance').textContent, '48%');
+
+    // Switch to CID_B with newer quotaUpdatedAt (94%)
+    activeCid = CID_B;
+    env.convView.setAttribute('data-cascade-id', CID_B);
+    env.win.history.pushState({}, '', `/c/${CID_B}`);
+    const refB = ctrl.refresh({ immediate: true });
+    while (pending.length) pending.shift()();
+    await refB;
+    await sleep(25);
+    assert.equal(sr.getElementById('week-balance').textContent, '94%');
+
+    // Switch BACK to CID_A whose local per-conv cache had 48%, BEFORE async RPC completes -> must keep 94%
+    activeCid = CID_A;
+    env.convView.setAttribute('data-cascade-id', CID_A);
+    env.win.history.pushState({}, '', `/c/${CID_A}`);
+    const refreshP = ctrl.refresh({ immediate: true });
+    assert.equal(sr.getElementById('week-balance').textContent, '94%', 'Instant switch back to older conv must not flash stale 48% weekly quota');
+    while (pending.length) pending.shift()();
+    await refreshP;
+    assert.equal(sr.getElementById('week-balance').textContent, '94%', 'Resolved older snapshot must still keep newest 94% quota');
+
+    // Even if snapshot has expired:false, past resetAt must show 100%
+    convSnaps.set(CID_A, {
+      ...convSnaps.get(CID_A),
+      quotaUpdatedAt: new Date(now + 10_000).toISOString(),
+      groups: [{
+        id: 'gemini',
+        name: 'Gemini Models',
+        windows: {
+          '5h': { available: true, remaining: 0.78, expired: false, resetAt: futureReset },
+          weekly: { available: true, remaining: 0.48, expired: false, resetAt: pastReset },
+        },
+      }],
+    });
+    const refExp = ctrl.refresh({ immediate: true });
+    while (pending.length) pending.shift()();
+    await refExp;
+    await sleep(25);
+    assert.equal(sr.getElementById('week-balance').textContent, '100%');
+  } finally {
+    ctrl.destroy();
+  }
+});

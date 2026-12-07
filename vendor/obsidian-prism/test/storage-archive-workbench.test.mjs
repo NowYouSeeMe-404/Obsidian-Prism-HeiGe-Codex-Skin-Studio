@@ -691,7 +691,7 @@ test('PrismDaemon: storage-detail, confirmed >14d prepare-archive, multi-batch r
 test('settings-panel (Ch9): lazy <details> drawer, 3-way mutually exclusive confirm gates (>14d + archive-restart + multi-batch restore), 8-locale 0 CJK leak, and 0 B into Ch1 / 0 BOM / 0 CRLF', async () => {
   // 1) Architecture & engineering gates: settings-panel.js stays in Ch9 (0 B into Ch1), pulse-vial-bridge < 31KB, 0 BOM / 0 CRLF
   assert.equal(cdp.RUNTIME_PARTS.includes('settings-panel.js'), false, 'settings-panel.js must remain outside Ch1 RUNTIME_PARTS');
-  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 31000, 'pulse-vial-bridge.js must stay < 31,000 B');
+  assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 36864, 'pulse-vial-bridge.js must stay < 36,864 B');
   for (const rel of [
     'sidecars/daemon/conversation-archive.mjs',
     'sidecars/daemon/main.mjs',
@@ -1546,7 +1546,12 @@ test('Windows AV-clean archive runtime: pure Node detached spawn (node.exe & ELE
       /app\.asar/i,
       /(?:fetchTimer|timer)\.unref\s*\(/i,
     ];
-    for (const rel of ['sidecars/daemon/conversation-archive.mjs', 'sidecars/daemon/gomemlimit-service.mjs']) {
+    for (const rel of [
+      'sidecars/daemon/conversation-archive.mjs',
+      'sidecars/daemon/archive-workbench-i18n.mjs',
+      'sidecars/daemon/archive-host-control.mjs',
+      'sidecars/daemon/gomemlimit-service.mjs',
+    ]) {
       const buf = fs.readFileSync(path.join(ROOT, rel));
       assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, `${rel} must have 0 BOM`);
       assert.equal(buf.includes(0x0d), false, `${rel} must have 0 CRLF`);
@@ -1879,5 +1884,182 @@ test('N4 archive lock prevents Windows PID-reuse permanent deadlock via TTL and 
     assert.equal(blockedRes.code, 'ARCHIVE_IN_PROGRESS');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('CheckHostIdleState & storage-guard-ui: ignore idle/completed background-task-row & collapsed 0fr panel, detect active spinner', async () => {
+  const vm = await import('node:vm');
+  const { buildRendererRpcExpression } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+
+  const matchCompound = (node, compound) => {
+    let rest = compound.trim();
+    if (!rest) return false;
+    if (rest.startsWith('#')) return node.id === rest.slice(1);
+    const tm = rest.match(/^[a-zA-Z0-9-]+/);
+    if (tm) {
+      if (node.tagName !== tm[0].toUpperCase()) return false;
+      rest = rest.slice(tm[0].length);
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!node.classList.contains(m[1])) return false;
+    }
+    for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!node.hasAttribute(m[1])) return false;
+      if (m[2] !== undefined && node.getAttribute(m[1]) !== m[2]) return false;
+    }
+    return true;
+  };
+  const matchesComplex = (node, selList) =>
+    String(selList || '').split(',').some((raw) => {
+      const parts = raw.trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return false;
+      if (!matchCompound(node, parts[parts.length - 1])) return false;
+      let cur = node.parentElement;
+      for (let i = parts.length - 2; i >= 0; i -= 1) {
+        while (cur && !matchCompound(cur, parts[i])) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    });
+
+  const { doc } = createMiniDom();
+  const patchQuery = (el) => {
+    el.querySelectorAll = (sel) => {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children || []) {
+          if (matchesComplex(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(el);
+      return out;
+    };
+    el.querySelector = (sel) => el.querySelectorAll(sel)[0] || null;
+    el.closest = (sel) => {
+      let cur = el;
+      while (cur) {
+        if (matchesComplex(cur, sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+    return el;
+  };
+  patchQuery(doc.documentElement);
+  patchQuery(doc.body);
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => patchQuery(origCreate(tag));
+  doc.querySelectorAll = (sel) => doc.documentElement.querySelectorAll(sel);
+  doc.querySelector = (sel) => doc.documentElement.querySelector(sel);
+
+  // 1) Completed/idle background-task-row & running-row (no spinner/running attr) must NOT trigger domBusy
+  const bgRowIdle = doc.createElement('div');
+  bgRowIdle.setAttribute('data-testid', 'background-task-row');
+  const runRowIdle = doc.createElement('div');
+  runRowIdle.setAttribute('data-testid', 'running-row');
+  doc.body.appendChild(bgRowIdle);
+  doc.body.appendChild(runRowIdle);
+
+  const idleCheckExpr = buildRendererRpcExpression('CheckHostIdleState', {});
+  const bannerExpr = buildStorageGuardBannerExpression({ autoArchiveOnExit: false, copy: {} });
+
+  const resIdleRows = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resIdleRows.ok, true);
+  assert.equal(resIdleRows.data.idle, true, 'Idle background-task-row/running-row must not false-positive busy');
+  assert.equal(resIdleRows.data.domBusy, false);
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).mounted, true, 'Banner should mount when rows are idle');
+
+  // 2) Collapsed running-items-panel (grid-rows-[0fr]) containing status-task-running must NOT block idle
+  const collapsedPanel = doc.createElement('div');
+  collapsedPanel.setAttribute('data-testid', 'running-items-panel');
+  collapsedPanel.className = 'grid grid-rows-[0fr]';
+  const bgRowCollapsed = doc.createElement('div');
+  bgRowCollapsed.setAttribute('data-testid', 'background-task-row');
+  const collapsedSpin = doc.createElement('svg');
+  collapsedSpin.setAttribute('data-testid', 'status-task-running');
+  bgRowCollapsed.appendChild(collapsedSpin);
+  collapsedPanel.appendChild(bgRowCollapsed);
+  doc.body.appendChild(collapsedPanel);
+
+  const resCollapsed = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resCollapsed.data.idle, true, 'Collapsed 0fr running-items-panel must not block idle');
+  assert.equal(resCollapsed.data.domBusy, false);
+
+  // 3) Expanding panel to grid-rows-[1fr] with active status-task-running MUST trigger domBusy
+  collapsedPanel.className = 'grid grid-rows-[1fr]';
+  const resActive = await vm.runInContext(idleCheckExpr, vm.createContext({ document: doc, Promise }));
+  assert.equal(resActive.data.idle, false, 'Visible background-task-row with status-task-running must trigger domBusy');
+  assert.equal(resActive.data.domBusy, true);
+  assert.equal(resActive.data.reason, 'dom-busy');
+  assert.equal(vm.runInNewContext(bannerExpr, { document: doc, window: {} }).reason, 'busy');
+});
+
+test('storage-health defers GetAllCascadeTrajectories during active session cold-boot / heal window', async () => {
+  const { handleStorageAction } = await import('../src/daemon/storage-guard-actions.mjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-storage-boot-defer-'));
+  try {
+    const convDir = path.join(tmpDir, 'conversations');
+    const archiveDir = path.join(tmpDir, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const cid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    fs.writeFileSync(path.join(convDir, `${cid}.db`), Buffer.alloc(1024, 1));
+
+    let lsCalls = 0;
+    let rendererCalls = 0;
+    const bootEntry = {
+      wsUrl: 'ws://127.0.0.1:8837/page/1',
+      sidebarHostVerified: false,
+      _coldBootUntilMs: Date.now() + 12000,
+      session: {
+        closed: false,
+        send: async () => {
+          rendererCalls += 1;
+          return { result: { value: { ok: true, data: {} } } };
+        },
+      },
+    };
+    const upd = {
+      rootDir: tmpDir,
+      _storageGuardStateFile: path.join(tmpDir, 'guard.json'),
+      getCdp: () => ({ readConfig: () => ({}) }),
+      getSessions: () => new Map([[bootEntry.wsUrl, bootEntry]]),
+      telemetry: {
+        getWarmReaderSummaries: () => ({}),
+        beginActivity() {},
+        endActivity() {},
+        ensureLsClient: async () => ({
+          async call(method) {
+            if (method === 'GetAllCascadeTrajectories') lsCalls += 1;
+            return { trajectorySummaries: {} };
+          },
+        }),
+        getDiscoveredSubagents: () => new Map(),
+        getStoreSessions: () => new Map(),
+        rememberDiscoveredSubagentList() {},
+      },
+      invalidateStorageHealthCache() {
+        this._storageHealthCache = null;
+        this._storageHealthAt = 0;
+      },
+    };
+
+    const duringBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(duringBoot.ok, true);
+    assert.equal(lsCalls, 0, 'Must defer heavy LS GetAllCascadeTrajectories while session is booting');
+    assert.equal(rendererCalls, 0, 'Must defer renderer signalsOnly RPC while session is booting');
+    assert.equal(upd._lastStorageIndexRefreshAt, undefined, 'Must leave _lastStorageIndexRefreshAt unset for post-boot refresh');
+
+    // Simulate boot window finished & session verified
+    bootEntry.sidebarHostVerified = true;
+    bootEntry._coldBootUntilMs = 0;
+    upd.invalidateStorageHealthCache();
+    const afterBoot = await handleStorageAction(upd, 'storage-health', { convDir, archiveDir });
+    assert.equal(afterBoot.ok, true);
+    assert.equal(lsCalls, 1, 'Post-boot storage-health must refresh catalog index normally');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

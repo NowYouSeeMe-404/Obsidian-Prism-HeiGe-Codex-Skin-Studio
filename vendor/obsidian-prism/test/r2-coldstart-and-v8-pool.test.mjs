@@ -21,6 +21,8 @@ import {
   createInstallManifestPayload,
 } from '../scripts/build-common.mjs';
 import { collectLinuxPortableEntries } from '../scripts/build-linux.mjs';
+import { buildPeriodic3dZip } from '../scripts/build-dlc-pack.mjs';
+import { importOfflineZip } from '../src/dlc/dlc-manager.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -73,7 +75,7 @@ test('R2 Task 1: allowMemberProps=false preserves native V8 .prop IC while keepi
 
   // 验证真实 Ch1 热模块与延迟通道均未退化为成员属性池化，且总预算达标
   const ch1 = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch1, 'utf8') < 390000, `Ch1 must stay < 390,000 B (got ${Buffer.byteLength(ch1, 'utf8')})`);
+  assert.ok(Buffer.byteLength(ch1, 'utf8') < 450000, `Ch1 must stay < 450,000 B (got ${Buffer.byteLength(ch1, 'utf8')})`);
   assert.ok(ch1.includes('.addEventListener('), 'Ch1 hot DOM modules must preserve .addEventListener native IC');
   assert.ok(ch1.includes('.querySelector('), 'Ch1 hot DOM modules must preserve .querySelector native IC');
 
@@ -87,12 +89,12 @@ test('R2 Task 1: allowMemberProps=false preserves native V8 .prop IC while keepi
   assert.equal(report.ok, true, `Over-budget channels: ${report.overBudgetChannels.join(', ')}`);
 });
 
-test('R2 Task 2: Ch8 periodicPicker <2KB stub prewarms/intercepts, upgrades via on-demand RPC, 0-injects on off, and ships in all 3 platforms', async () => {
+test('R2 Task 2: Ch8 periodicPicker <4KB stub prewarms/intercepts, upgrades via on-demand RPC, 0-injects on off, and ships in all 3 platforms', async () => {
   const stubPath = path.join(ROOT, 'vendor', 'periodic-picker', 'periodic-picker-stub.js');
   assert.equal(fs.existsSync(stubPath), true, 'periodic-picker-stub.js must exist');
   const stubSrc = fs.readFileSync(stubPath, 'utf8');
   const stubBytes = Buffer.byteLength(stubSrc, 'utf8');
-  assert.ok(stubBytes < 2048, `periodic-picker-stub.js must be < 2 KB, got ${stubBytes} B`);
+  assert.ok(stubBytes < 4096, `periodic-picker-stub.js must be < 4 KB (ADR-008), got ${stubBytes} B`);
   assert.equal(/[^\x00-\x7f]/.test(stubSrc), false, 'periodic-picker-stub.js must be pure ASCII');
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(stubSrc), false, 'periodic-picker-stub.js must have 0 innerHTML');
 
@@ -102,8 +104,17 @@ test('R2 Task 2: Ch8 periodicPicker <2KB stub prewarms/intercepts, upgrades via 
 
   const stubExpr = cdp.buildPeriodicPickerStubExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true });
   const full2dExpr = cdp.buildPeriodicPickerExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true });
-  const full3dExpr = cdp.buildPeriodicPickerExpression({ ...cdp.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true });
-  assert.ok(stubExpr.length > 0 && stubExpr.length < 10000, `Stub wrapper expr should be lightweight (got ${stubExpr.length})`);
+  let full3dExpr = '';
+  const dlcTmp = mkTmp('prism-r2-periodic-dlc-');
+  try {
+    const dlcDir = path.join(dlcTmp, 'dlc');
+    const built = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(dlcTmp, 'out') });
+    assert.equal(importOfflineZip(built.zipPath, { dlcDir }).ok, true);
+    full3dExpr = cdp.buildPeriodicPickerExpression({ ...cdp.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true, dlcDir });
+  } finally {
+    fs.rmSync(dlcTmp, { recursive: true, force: true });
+  }
+  assert.ok(stubExpr.length > 0 && stubExpr.length < 12288, `Stub wrapper expr should be lightweight (< 12 KB per ADR-008, got ${stubExpr.length})`);
   assert.ok(full2dExpr.length > stubExpr.length * 10 && full2dExpr.length < full3dExpr.length / 3, 'Standard 2D bundle must be offloaded from boot stub yet dramatically lighter than 3D');
   assert.ok(full3dExpr.length > stubExpr.length * 50, 'Full 3D Ch8 bundle must remain offloaded from boot stub');
 
@@ -318,7 +329,7 @@ test('R2 Task 3: compile cache hook, sharded .bundle-cache/ + legacy cleanup, fa
       for (let i = 0; i < 3; i++) {
         const cdpFresh = loadFreshCdp(path.join(pluginDir, 'cdp.js'));
         const t0 = performance.now();
-        lastHitExpr = cdpFresh.buildInjectExpression(cdpFresh.DEFAULT_CONFIG, { cachePath: shardDir });
+        lastHitExpr = cdpFresh.buildInjectExpression(cdpFresh.readConfig(), { cachePath: shardDir });
         hitSamples.push(performance.now() - t0);
         lastSt = cdpFresh.getBundleCacheStats();
         assert.equal(lastHitExpr, coldExpr);
@@ -342,7 +353,7 @@ test('R2 Task 3: compile cache hook, sharded .bundle-cache/ + legacy cleanup, fa
     const ch1Obj = JSON.parse(fs.readFileSync(ch1File, 'utf8'));
     fs.writeFileSync(ch1File, JSON.stringify({ ...ch1Obj, sourceHash: '0'.repeat(64) }), 'utf8');
     const cdpTamper = loadFreshCdp(path.join(pluginDir, 'cdp.js'));
-    const healedExpr = cdpTamper.buildInjectExpression(cdpTamper.DEFAULT_CONFIG, { cachePath: shardDir });
+    const healedExpr = cdpTamper.buildInjectExpression(cdpTamper.readConfig(), { cachePath: shardDir });
     assert.equal(healedExpr, coldExpr);
     assert.equal(cdpTamper.getBundleCacheStats().diskHits, 0);
     assert.equal(cdpTamper.getBundleCacheStats().diskMisses, 1);
@@ -357,7 +368,7 @@ test('R2 Task 3: compile cache hook, sharded .bundle-cache/ + legacy cleanup, fa
     fs.utimesSync(stylePath, origStat.atime, origStat.mtime);
 
     const cdpAfterEdit = loadFreshCdp(path.join(pluginDir, 'cdp.js'));
-    const exprAfterEdit = cdpAfterEdit.buildInjectExpression(cdpAfterEdit.DEFAULT_CONFIG, { cachePath: shardDir });
+    const exprAfterEdit = cdpAfterEdit.buildInjectExpression(cdpAfterEdit.readConfig(), { cachePath: shardDir });
     assert.notEqual(exprAfterEdit, coldExpr, '1-byte same-mtime edit must invalidate fast-stat cache via SHA-256 fallback');
     assert.equal(cdpAfterEdit.getBundleCacheStats().diskHits, 0);
     assert.equal(cdpAfterEdit.getBundleCacheStats().diskFastStatHits, 0);

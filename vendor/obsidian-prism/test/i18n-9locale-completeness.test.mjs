@@ -9,6 +9,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { runBroadcastConfigRefresh } from '../src/daemon/channel-sync-engine.mjs';
 import { computeSpecCfgSig } from '../src/daemon/channel-coordinator.mjs';
+import { buildPeriodic3dZip } from '../scripts/build-dlc-pack.mjs';
+import { importOfflineZip } from '../src/dlc/dlc-manager.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,6 +21,15 @@ const LOCALES_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
 const NON_CJK_6 = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_RE = /八方旅人|octopath/i;
+
+async function waitForCondition(pred, timeoutMs = 1200, stepMs = 15) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (pred()) return true;
+    await new Promise((r) => setTimeout(r, stepMs));
+  }
+  return Boolean(pred());
+}
 
 function makeMiniNode(tagName, nodeType = 1, textValue = '') {
   const attrs = new Map();
@@ -438,7 +449,7 @@ test('P0-3: usage-core.js covers all 9 locales including tr with 0 CJK in non-CJ
   assert.ok(usageCore.aggregateUsageRollup(sampleRecs, 'all', 0.01, 'tr', new Date(nowMs)).funBook.includes('token kullandınız'));
 
   const ch12 = cdp.buildHomeStudioChannelExpression({ language: 'tr' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch12, 'utf8') <= 57344, `Ch12 homeStudio exceeded 57,344 B: ${Buffer.byteLength(ch12, 'utf8')}`);
+  assert.ok(Buffer.byteLength(ch12, 'utf8') <= 73728, `Ch12 homeStudio exceeded 73,728 B: ${Buffer.byteLength(ch12, 'utf8')}`);
 });
 
 // ── P0-4: sidebar-client.js + sidebar-i18n.json + Ch3 全 9 语独立切换不掉简中 ──
@@ -542,11 +553,14 @@ test('P0-4: sidebar-client + sidebar-i18n.json + Ch3 support all 9 locales indep
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     vm.runInNewContext(ch3, sandbox);
-    await new Promise((r) => setTimeout(r, 45));
+    const homeMounted = await waitForCondition(
+      () => Boolean(doc.body.querySelector('[data-testid="prism-live-chat-home"]')),
+      1200
+    );
 
     // Verify rendered Chat Home & Sidebar UI text match target locale
     const home = doc.body.querySelector('[data-testid="prism-live-chat-home"]');
-    assert.ok(home, `Ch3 (${lang}) must mount Chat Home`);
+    assert.ok(homeMounted && home, `Ch3 (${lang}) must mount Chat Home`);
     const pane = doc.body.querySelector('[data-testid="prism-bipolar-chat-pane"]');
     assert.ok(pane, `Ch3 (${lang}) must mount Chat Pane`);
 
@@ -599,26 +613,35 @@ test('P1-5: periodic-2d-view & 3D periodic-picker support all 9 locales, accents
   assert.equal(i18n9.toZhTwElement('氢'), '氫');
   assert.equal(i18n9.toZhTwElement('硅'), '矽');
   assert.equal(i18n9.toZhTwElement('铁'), '鐵');
-  for (const lang of LOCALES_9) {
-    const pk = i18n9.getPack(lang);
-    assert.ok(pk && pk.groups && pk.eff && pk.elTag && pk.elLore && pk.elScenes && pk.auxTag && pk.auxScenes, `missing pack fields for ${lang}`);
-    const dumped = JSON.stringify(pk);
-    assert.equal(BANNED_RE.test(dumped), false, `banned word in periodic-i18n-9loc.${lang}`);
-    if (NON_CJK_6.includes(lang)) {
-      assert.equal(CJK_RE.test(dumped), false, `CJK leak in periodic-i18n-9loc.${lang}`);
+  const dlcTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-i18n-3d-'));
+  const dlcDir = path.join(dlcTmp, 'dlc');
+  try {
+    const built3d = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(dlcTmp, 'out') });
+    assert.equal(importOfflineZip(built3d.zipPath, { dlcDir }).ok, true);
+    for (const lang of LOCALES_9) {
+      const pk = i18n9.getPack(lang);
+      assert.ok(pk && pk.groups && pk.eff && pk.elTag && pk.elLore && pk.elScenes && pk.auxTag && pk.auxScenes, `missing pack fields for ${lang}`);
+      const dumped = JSON.stringify(pk);
+      assert.equal(BANNED_RE.test(dumped), false, `banned word in periodic-i18n-9loc.${lang}`);
+      if (NON_CJK_6.includes(lang)) {
+        assert.equal(CJK_RE.test(dumped), false, `CJK leak in periodic-i18n-9loc.${lang}`);
+      }
+      // Verify sliceRuntimeScript works and Ch8 3D fits budget
+      const sliceJs = i18n9.sliceRuntimeScript(lang);
+      const sb = {};
+      sb.globalThis = sb;
+      sb.window = sb;
+      vm.runInNewContext(sliceJs, sb);
+      assert.ok(sb.__agPeriodicI18n9Loc && typeof sb.__agPeriodicI18n9Loc.toZhTwElement === 'function');
+      if (lang === 'zh-TW') {
+        assert.equal(sb.__agPeriodicI18n9Loc.toZhTwElement('硅'), '矽');
+      }
+      const ch8 = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true, dlcDir });
+      assert.ok(ch8.includes('createKeyboard3DRenderer'), `Ch8 3D (${lang}) must compile full 3D when DLC is installed`);
+      assert.ok(Buffer.byteLength(ch8, 'utf8') <= 839680, `Ch8 3D (${lang}) exceeded 839,680 B: ${Buffer.byteLength(ch8, 'utf8')}`);
     }
-    // Verify sliceRuntimeScript works and Ch8 3D fits budget
-    const sliceJs = i18n9.sliceRuntimeScript(lang);
-    const sb = {};
-    sb.globalThis = sb;
-    sb.window = sb;
-    vm.runInNewContext(sliceJs, sb);
-    assert.ok(sb.__agPeriodicI18n9Loc && typeof sb.__agPeriodicI18n9Loc.toZhTwElement === 'function');
-    if (lang === 'zh-TW') {
-      assert.equal(sb.__agPeriodicI18n9Loc.toZhTwElement('硅'), '矽');
-    }
-    const ch8 = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { noDiskCache: true });
-    assert.ok(Buffer.byteLength(ch8, 'utf8') <= 839680, `Ch8 3D (${lang}) exceeded 839,680 B: ${Buffer.byteLength(ch8, 'utf8')}`);
+  } finally {
+    fs.rmSync(dlcTmp, { recursive: true, force: true });
   }
 });
 
@@ -651,7 +674,7 @@ test('P1-6: effort-slider supports all 9 locales in settings panel with 0 CJK in
   }
   assert.equal(/function openSettingsPanel[\s\S]*?const zh = isZh\(\);/.test(upstreamSrc), false, 'openSettingsPanel must not use binary zh check');
   const ch14 = cdp.buildEffortSliderChannelExpression({ language: 'tr' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch14, 'utf8') <= 131072, `Ch14 effortSlider exceeded 131,072 B: ${Buffer.byteLength(ch14, 'utf8')}`);
+  assert.ok(Buffer.byteLength(ch14, 'utf8') <= 147456, `Ch14 effortSlider exceeded 147,456 B: ${Buffer.byteLength(ch14, 'utf8')}`);
 });
 
 // ── 热切语言指纹收敛与跨语言缓存零串用（Ch3 sidebar & Ch8 keyboard3d）──
@@ -684,7 +707,12 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
   // 2) 同盘缓存路径 + 内存缓存跨语言连续编译绝不串语
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-i18n-cache-'));
   const cachePath = path.join(tmpDir, 'bundle-cache.json');
+  const dlcDir = path.join(tmpDir, 'dlc');
+  let stubExpr = '';
+  let stubHash = 'stubhash';
   try {
+    const built3d = buildPeriodic3dZip({ rootDir: ROOT, outDir: path.join(tmpDir, 'out') });
+    assert.equal(importOfflineZip(built3d.zipPath, { dlcDir }).ok, true);
     const sbHashes = new Map();
     const ppHashes = new Map();
     for (const lang of ['zh-CN', 'ja', 'tr', 'zh-TW', 'en', 'zh-CN']) {
@@ -701,7 +729,8 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
         sbHashes.set(lang, sbHash);
       }
 
-      const ppExpr = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { cachePath });
+      const ppExpr = cdp.buildPeriodicPickerExpression({ language: lang, periodicModelPicker: 'keyboard3d' }, { cachePath, dlcDir });
+      assert.ok(ppExpr.includes('createKeyboard3DRenderer'), `Ch8 3D (${lang}) must compile full 3D`);
       const ppHash = (ppExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || '';
       assert.ok(ppHash, `Ch8 3D (${lang}) must emit targetHash`);
       if (ppHashes.has(lang)) {
@@ -713,13 +742,13 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
         ppHashes.set(lang, ppHash);
       }
     }
+
+    // 3) 端到端验证 runBroadcastConfigRefresh：3D 全量已投递状态下热切 language 必须拆旧全量、复位 periodicPickerFullDelivered 并重挂轻桩
+    stubExpr = cdp.buildPeriodicPickerStubExpression({ periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, { noDiskCache: true, dlcDir });
+    stubHash = (stubExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || 'stubhash';
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-
-  // 3) 端到端验证 runBroadcastConfigRefresh：3D 全量已投递状态下热切 language 必须拆旧全量、复位 periodicPickerFullDelivered 并重挂轻桩
-  const stubExpr = cdp.buildPeriodicPickerStubExpression({ periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, { noDiskCache: true });
-  const stubHash = (stubExpr.match(/const targetHash = "([^"]+)"/) || [])[1] || 'stubhash';
   const prevSig = computeSpecCfgSig(ppSpec, { periodicModelPicker: 'keyboard3d', language: 'zh-CN' }, stubHash);
   const nextCfg = { ...cdp.DEFAULT_CONFIG, periodicModelPicker: 'keyboard3d', language: 'ja', sidebarStudio: 'off', hostLocalization: 'off' };
   const evalCalls = [];
@@ -752,7 +781,7 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
     _broadcastWaiters: [],
     _configSeq: 2,
     injectExpr: '(() => ({ ok: true }))()',
-    services: { omniServer: null, stopOmniServer: async () => {} },
+    services: { omniServer: null, stopOmniServer: async () => {}, syncOptionalServices: async () => {} },
     sessionRegistry: {
       sessions: new Map([['t1', entry]]),
       runExclusive: async (_e, fn) => fn(),

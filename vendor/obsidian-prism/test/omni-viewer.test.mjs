@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import omniClientApi from '../vendor/omni-viewer/omni-client.js';
 
 import {
   WORKBENCH_I18N,
@@ -1606,4 +1607,512 @@ test('Battle 3: strict HTML sandbox="allow-scripts", srcdoc CSP meta, /sandbox-i
       `${lang} toolbar must render localized light checkerboard label`
     );
   }
+});
+
+test('Remote SSH window exempts 127.0.0.1 /meta, aux overlay mount & openFile interception while local HTML/SVG/MD stays active', async () => {
+  const { detectRemoteAuthority, isRemoteWindow, createOmniClient } = omniClientApi;
+
+  // 1. Signal matrix verification
+  assert.equal(detectRemoteAuthority({ __agPrismRemoteAuthority: 'ssh-remote+prod' }, {}), 'ssh-remote+prod');
+  assert.equal(isRemoteWindow({ __agPrismRemoteAuthority: 'ssh-remote+prod' }, {}), true);
+  assert.equal(
+    isRemoteWindow(
+      { location: { href: 'vscode-file://vscode-app/index.html?remoteAuthority=ssh-remote%2Bbox', search: '?remoteAuthority=ssh-remote%2Bbox' } },
+      {}
+    ),
+    true
+  );
+  assert.equal(
+    isRemoteWindow({ location: { href: 'vscode-remote://wsl+Ubuntu/workspace/a.md', search: '' } }, {}),
+    true
+  );
+  assert.equal(isRemoteWindow({}, { title: 'index.html - [SSH: build-server]' }), true);
+  assert.equal(isRemoteWindow({}, { title: 'app.svg - [Dev Container: node20]' }), true);
+  assert.equal(
+    isRemoteWindow({}, { documentElement: { getAttribute: (k) => (k === 'data-ag-prism-scope' ? 'ssh:prod' : null) }, title: 'Antigravity' }),
+    true
+  );
+  assert.equal(
+    isRemoteWindow(
+      { location: { href: 'http://127.0.0.1:43199/viewer', search: '', host: '127.0.0.1:43199' } },
+      { title: 'report.html - Antigravity', documentElement: { getAttribute: () => 'local' } }
+    ),
+    false
+  );
+
+  function createClientMockDom({ title = 'Antigravity', href = 'file:///workspace/app.html', scopeAttr = '', remoteAuthority = '' } = {}) {
+    class ClientElement extends MockElement {
+      constructor(tag, ownerDoc) {
+        super(tag, ownerDoc);
+        this.nodeType = 1;
+        this.childNodes = this.children;
+      }
+      get parentElement() {
+        return this.parentNode;
+      }
+      get isConnected() {
+        let cur = this;
+        while (cur) {
+          if (cur === this.ownerDocument?.documentElement) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      }
+      get firstElementChild() {
+        return this.children[0] || null;
+      }
+      get classList() {
+        const self = this;
+        return {
+          contains(cls) {
+            return String(self.className || '').split(/\s+/).filter(Boolean).includes(cls);
+          },
+          add(cls) {
+            const set = new Set(String(self.className || '').split(/\s+/).filter(Boolean));
+            set.add(cls);
+            self.className = Array.from(set).join(' ');
+          },
+        };
+      }
+      matchesSelector(sel) {
+        return this.matches(sel);
+      }
+      _matchesOne(part) {
+        if (this._isText) return false;
+        let rest = String(part || '').trim();
+        if (!rest || rest.includes('>') || rest.includes(' ')) return false;
+        const tagM = rest.match(/^[a-zA-Z0-9_-]+/);
+        if (tagM) {
+          if (this.tagName !== tagM[0].toUpperCase()) return false;
+          rest = rest.slice(tagM[0].length);
+        }
+        while (rest.length) {
+          if (rest[0] === '#') {
+            const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+            if (!m || this.id !== m[1]) return false;
+            rest = rest.slice(m[0].length);
+          } else if (rest[0] === '.') {
+            const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+            if (!m || !this.classList.contains(m[1])) return false;
+            rest = rest.slice(m[0].length);
+          } else if (rest[0] === '[') {
+            const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:(\*|\^)?="([^"]*)")?\]/);
+            if (!m) return false;
+            const val = this.getAttribute(m[1]);
+            if (val === null) return false;
+            if (m[3] !== undefined) {
+              if (m[2] === '*') { if (!val.includes(m[3])) return false; }
+              else if (m[2] === '^') { if (!val.startsWith(m[3])) return false; }
+              else if (val !== m[3]) return false;
+            }
+            rest = rest.slice(m[0].length);
+          } else {
+            return false;
+          }
+        }
+        return true;
+      }
+      matches(selector) {
+        return String(selector || '')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .some((part) => this._matchesOne(part));
+      }
+      closest(selector) {
+        let cur = this;
+        while (cur && cur.nodeType === 1) {
+          if (cur.matches?.(selector)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      }
+      getBoundingClientRect() {
+        return { left: 100, top: 40, width: 640, height: 480, right: 740, bottom: 520 };
+      }
+    }
+    const listeners = new Map();
+    const doc = {
+      title,
+      documentElement: null,
+      body: null,
+      createElement(tag) {
+        return new ClientElement(tag, doc);
+      },
+      createTextNode(txt) {
+        const t = new ClientElement('#text', doc);
+        t.nodeType = 3;
+        t._isText = true;
+        t._text = String(txt ?? '');
+        t.nodeValue = t._text;
+        return t;
+      },
+      getElementById(id) {
+        return doc.documentElement.querySelector(`#${id}`);
+      },
+      querySelector(sel) {
+        return doc.documentElement.querySelector(sel);
+      },
+      querySelectorAll(sel) {
+        return doc.documentElement.querySelectorAll(sel);
+      },
+      addEventListener(t, fn) {
+        if (!listeners.has(t)) listeners.set(t, new Set());
+        listeners.get(t).add(fn);
+      },
+      removeEventListener(t, fn) {
+        listeners.get(t)?.delete(fn);
+      },
+      dispatchCapture(t, ev) {
+        for (const fn of listeners.get(t) || []) fn(ev);
+      },
+    };
+    const htmlEl = new ClientElement('html', doc);
+    const bodyEl = new ClientElement('body', doc);
+    htmlEl.appendChild(bodyEl);
+    doc.documentElement = htmlEl;
+    doc.body = bodyEl;
+    if (scopeAttr) htmlEl.setAttribute('data-ag-prism-scope', scopeAttr);
+
+    const auxShell = doc.createElement('div');
+    auxShell.className = 'relative h-full w-full';
+    auxShell.setAttribute('data-omni-path', '/workspace/demo.html');
+    const previewLeaf = doc.createElement('div');
+    previewLeaf.setAttribute('data-testid', 'binary-file-no-preview');
+    previewLeaf.setAttribute('data-omni-aux-file', '/workspace/demo.html');
+    auxShell.appendChild(previewLeaf);
+    doc.body.appendChild(auxShell);
+
+    const autoLink = doc.createElement('span');
+    autoLink.className = 'ag-omni-autolink';
+    autoLink.setAttribute('data-omni-path', '/workspace/readme.md');
+    doc.body.appendChild(autoLink);
+
+    const fetchUrls = [];
+    const rpcCalls = [];
+
+    const u = new URL(href);
+    const win = {
+      document: doc,
+      __agPrismRemoteAuthority: remoteAuthority || undefined,
+      __agPrismOmniDisableAutoBoot: true,
+      location: { href: u.href, origin: u.origin, search: u.search, hash: u.hash, host: u.host, hostname: u.hostname },
+      fetch: async (url) => {
+        fetchUrls.push(String(url));
+        return { ok: true, status: 200, async json() { return { ok: true, size: 512 }; } };
+      },
+      __agPrismOmniBridge: {
+        async call(payload) {
+          rpcCalls.push(payload);
+          if (payload.action === 'getServerInfo') return { ok: true, baseUrl: 'http://127.0.0.1:43199', token: 'tok-1' };
+          return { ok: true, size: 512 };
+        },
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      requestAnimationFrame: (cb) => setTimeout(() => cb(16), 0),
+      cancelAnimationFrame: (id) => clearTimeout(id),
+    };
+    return { doc, win, autoLink, fetchUrls, rpcCalls };
+  }
+
+  // 2. Remote SSH client: 0 /meta fetches, 0 getServerInfo RPCs, 0 aux overlays, 0 openFile hijack
+  const remoteEnv = createClientMockDom({
+    title: 'demo.html - [SSH: prod-cluster]',
+    href: 'vscode-file://vscode-app/index.html?remoteAuthority=ssh-remote%2Bprod-cluster',
+    scopeAttr: 'ssh:prod-cluster',
+  });
+  const remoteClient = createOmniClient({ window: remoteEnv.win, document: remoteEnv.doc });
+  const remoteState = remoteClient.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-local' }
+  );
+  assert.equal(remoteState.isRemote, true);
+  assert.equal(remoteState.hasServerMeta, false);
+  await new Promise((r) => setTimeout(r, 20));
+
+  assert.equal(remoteEnv.doc.body.querySelectorAll('[data-testid="ag-omni-aux-layer"]').length, 0);
+  assert.equal(remoteEnv.fetchUrls.filter((u) => u.includes('127.0.0.1') || u.includes('/meta')).length, 0);
+
+  let clickPrevented = false;
+  remoteEnv.doc.dispatchCapture('click', {
+    button: 0,
+    target: remoteEnv.autoLink,
+    preventDefault() { clickPrevented = true; },
+    stopPropagation() {},
+  });
+  assert.equal(clickPrevented, false, 'Remote autolink file click must pass through to host native opener');
+
+  const openedRemote = await remoteClient.openFile('/remote/app/demo.html');
+  assert.equal(openedRemote, false);
+  assert.equal(remoteClient._getOpenedTabs().length, 0);
+  assert.equal(remoteEnv.rpcCalls.some((c) => c.action === 'getServerInfo' || c.action === 'resolvePath'), false);
+  remoteClient.destroy();
+
+  // 3. Local client: aux layer still mounts normally & openFile builds local 127.0.0.1 /viewer
+  const localEnv = createClientMockDom({
+    title: 'demo.html - Antigravity',
+    href: 'file:///C:/workspace/demo.html',
+    scopeAttr: 'local',
+  });
+  const openedNativeUrls = [];
+  localEnv.win.__agPrismOmniBridge.openInBrowser = false;
+  const localClient = createOmniClient({ window: localEnv.win, document: localEnv.doc });
+  const localState = localClient.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-local' }
+  );
+  assert.equal(localState.isRemote, false);
+  assert.equal(localState.hasServerMeta, true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(localEnv.doc.body.querySelectorAll('[data-testid="ag-omni-aux-layer"]').length, 1);
+
+  localEnv.win.open = (url) => { openedNativeUrls.push(url); return {}; };
+  await localClient.openFile('C:/workspace/demo.html');
+  assert.equal(localClient._getOpenedTabs().length, 1);
+  assert.ok(localClient._getOpenedTabs()[0].url.startsWith('http://127.0.0.1:43199/viewer?'));
+  localClient.destroy();
+});
+
+test('Aux HTML preview layer mounts in low-z #ag-prism-aux-portal (z-index:20) while context menu stays in #ag-prism-overlay-portal (z-index:9990) and destroy() removes both', async () => {
+  const { createOmniClient } = omniClientApi;
+
+  class PortalTestElement extends MockElement {
+    constructor(tag, ownerDoc) {
+      super(tag, ownerDoc);
+      this.nodeType = 1;
+      this.childNodes = this.children;
+    }
+    get parentElement() {
+      return this.parentNode;
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === this.ownerDocument?.documentElement) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+    get firstElementChild() {
+      return this.children[0] || null;
+    }
+    get classList() {
+      const self = this;
+      return {
+        contains(cls) {
+          return String(self.className || '').split(/\s+/).filter(Boolean).includes(cls);
+        },
+        add(cls) {
+          const set = new Set(String(self.className || '').split(/\s+/).filter(Boolean));
+          set.add(cls);
+          self.className = Array.from(set).join(' ');
+        },
+      };
+    }
+    matchesSelector(sel) {
+      return this.matches(sel);
+    }
+    _matchesOne(part) {
+      if (this._isText) return false;
+      let rest = String(part || '').trim();
+      if (!rest || rest.includes('>') || rest.includes(' ')) return false;
+      const tagM = rest.match(/^[a-zA-Z0-9_-]+/);
+      if (tagM) {
+        if (this.tagName !== tagM[0].toUpperCase()) return false;
+        rest = rest.slice(tagM[0].length);
+      }
+      while (rest.length) {
+        if (rest[0] === '#') {
+          const m = rest.match(/^#([a-zA-Z0-9_-]+)/);
+          if (!m || this.id !== m[1]) return false;
+          rest = rest.slice(m[0].length);
+        } else if (rest[0] === '.') {
+          const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+          if (!m || !this.classList.contains(m[1])) return false;
+          rest = rest.slice(m[0].length);
+        } else if (rest[0] === '[') {
+          const m = rest.match(/^\[([a-zA-Z0-9_-]+)(?:(\*|\^)?="([^"]*)")?\]/);
+          if (!m) return false;
+          const val = this.getAttribute(m[1]);
+          if (val === null) return false;
+          if (m[3] !== undefined) {
+            if (m[2] === '*') { if (!val.includes(m[3])) return false; }
+            else if (m[2] === '^') { if (!val.startsWith(m[3])) return false; }
+            else if (val !== m[3]) return false;
+          }
+          rest = rest.slice(m[0].length);
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+    matches(selector) {
+      return String(selector || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .some((part) => this._matchesOne(part));
+    }
+    closest(selector) {
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches?.(selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    hasAttribute(k) {
+      return this._attrs.has(k);
+    }
+    focus() {}
+    getBoundingClientRect() {
+      return { left: 100, top: 40, width: 640, height: 480, right: 740, bottom: 520 };
+    }
+  }
+
+  const listeners = new Map();
+  const doc = {
+    title: 'preview.html - Antigravity',
+    documentElement: null,
+    body: null,
+    createElement(tag) {
+      return new PortalTestElement(tag, doc);
+    },
+    createTextNode(txt) {
+      const t = new PortalTestElement('#text', doc);
+      t.nodeType = 3;
+      t._isText = true;
+      t._text = String(txt ?? '');
+      t.nodeValue = t._text;
+      return t;
+    },
+    getElementById(id) {
+      return doc.documentElement.querySelector(`#${id}`);
+    },
+    querySelector(sel) {
+      return doc.documentElement.querySelector(sel);
+    },
+    querySelectorAll(sel) {
+      return doc.documentElement.querySelectorAll(sel);
+    },
+    addEventListener(t, fn) {
+      if (!listeners.has(t)) listeners.set(t, new Set());
+      listeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) {
+      listeners.get(t)?.delete(fn);
+    },
+    dispatch(t, ev) {
+      for (const fn of Array.from(listeners.get(t) || [])) fn(ev);
+    },
+  };
+
+  const htmlEl = new PortalTestElement('html', doc);
+  const bodyEl = new PortalTestElement('body', doc);
+  htmlEl.appendChild(bodyEl);
+  doc.documentElement = htmlEl;
+  doc.body = bodyEl;
+  htmlEl.setAttribute('data-ag-prism-scope', 'local');
+
+  const auxShell = doc.createElement('div');
+  auxShell.className = 'relative h-full w-full';
+  auxShell.setAttribute('data-omni-path', '/workspace/preview.html');
+  const previewLeaf = doc.createElement('div');
+  previewLeaf.setAttribute('data-testid', 'binary-file-no-preview');
+  previewLeaf.setAttribute('data-omni-aux-file', '/workspace/preview.html');
+  auxShell.appendChild(previewLeaf);
+  bodyEl.appendChild(auxShell);
+
+  const autoLink = doc.createElement('span');
+  autoLink.className = 'ag-omni-autolink';
+  autoLink.setAttribute('data-omni-url', 'https://example.com/docs');
+  bodyEl.appendChild(autoLink);
+
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    document: doc,
+    __agPrismOmniDisableAutoBoot: true,
+    location: {
+      href: 'file:///C:/workspace/preview.html',
+      origin: 'file://',
+      search: '',
+      hash: '',
+      host: '',
+      hostname: '',
+    },
+    fetch: async () => ({ ok: true, status: 200, async json() { return { ok: true, size: 256 }; } }),
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: (cb) => setTimeout(() => cb(16), 0),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+  };
+
+  const client = createOmniClient({ window: win, document: doc });
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-aux-portal' }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1) HTML preview .ag-omni-aux-layer mounts inside low-z #ag-prism-aux-portal, NOT #ag-prism-overlay-portal
+  const auxPortal = doc.getElementById('ag-prism-aux-portal');
+  assert.ok(auxPortal, '#ag-prism-aux-portal must be lazily created for aux preview layers');
+  assert.equal(auxPortal.parentElement, bodyEl, '#ag-prism-aux-portal must mount directly under document.body');
+  assert.equal(auxPortal.getAttribute('data-ag-owned'), '1');
+  assert.equal(auxPortal.getAttribute('data-ag-prism-omni-owned'), '1');
+  assert.equal(auxPortal.getAttribute('translate'), 'no');
+  assert.match(auxPortal.style.cssText, /z-index:20\b/);
+  assert.match(auxPortal.style.cssText, /pointer-events:none\b/);
+  assert.match(auxPortal.style.cssText, /contain:layout style\b/);
+
+  const auxLayer = auxPortal.querySelector('[data-testid="ag-omni-aux-layer"]');
+  assert.ok(auxLayer, '.ag-omni-aux-layer must mount inside #ag-prism-aux-portal');
+  assert.equal(auxLayer.parentElement, auxPortal);
+  assert.equal(doc.getElementById('ag-prism-overlay-portal'), null, 'aux preview alone must not create #ag-prism-overlay-portal');
+
+  // 2) Right-click context menu .ag-omni-menu still mounts inside high-z #ag-prism-overlay-portal (z-index:9990)
+  let menuPrevented = false;
+  doc.dispatch('contextmenu', {
+    target: autoLink,
+    clientX: 160,
+    clientY: 80,
+    preventDefault() { menuPrevented = true; },
+    stopPropagation() {},
+  });
+  assert.equal(menuPrevented, true);
+
+  const overlayPortal = doc.getElementById('ag-prism-overlay-portal');
+  assert.ok(overlayPortal, '#ag-prism-overlay-portal must be created for context menu');
+  assert.match(overlayPortal.style.cssText, /z-index:9990\b/);
+  const menu = overlayPortal.querySelector('[data-testid="ag-omni-context-menu"]');
+  assert.ok(menu && menu.parentElement === overlayPortal, '.ag-omni-menu must remain mounted inside #ag-prism-overlay-portal');
+  assert.equal(overlayPortal.querySelector('[data-testid="ag-omni-aux-layer"]'), null, '#ag-prism-overlay-portal must never contain .ag-omni-aux-layer');
+  assert.equal(auxPortal.querySelector('[data-testid="ag-omni-context-menu"]'), null, '#ag-prism-aux-portal must never contain .ag-omni-menu');
+
+  // 3) Turning omniModule off (detachRuntime(false)) cleans empty #ag-prism-aux-portal
+  client.sync({ omniModule: 'off' });
+  assert.equal(doc.getElementById('ag-prism-aux-portal'), null, 'detachRuntime(false) must remove empty #ag-prism-aux-portal');
+
+  // 4) Re-enable both portals, then destroy() (detachRuntime(true)) removes both empty portals with 0 DOM residue
+  client.sync(
+    { omniModule: 'on', linkTarget: 'builtin' },
+    { baseUrl: 'http://127.0.0.1:43199', token: 'tok-aux-portal' }
+  );
+  await new Promise((r) => setTimeout(r, 20));
+  doc.dispatch('contextmenu', {
+    target: autoLink,
+    clientX: 160,
+    clientY: 80,
+    preventDefault() {},
+    stopPropagation() {},
+  });
+  assert.ok(doc.getElementById('ag-prism-aux-portal'));
+  assert.ok(doc.getElementById('ag-prism-overlay-portal'));
+
+  client.destroy();
+  assert.equal(doc.getElementById('ag-prism-aux-portal'), null, 'destroy() must remove empty #ag-prism-aux-portal');
+  assert.equal(doc.getElementById('ag-prism-overlay-portal'), null, 'destroy() must remove empty #ag-prism-overlay-portal');
 });

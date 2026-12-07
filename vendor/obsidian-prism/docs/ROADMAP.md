@@ -37,14 +37,31 @@
   3. **Zero runtime npm dependencies**: Keep `0` third-party `node_modules` dependencies in `package.json`; rely strictly on Node >= 22 built-ins and standard Web APIs. *(不引入运行期 npm 依赖)*
   4. **No bloated cross-domain panels inside `Channel 1`**: Refuse heavy editors, unrelated workflows, or high-maintenance external service panels inside core runtime `Ch1`. *(不堆叠小众高耦合重功能进核心包)*
 
+### North Star Charter & Hybrid Dual-Track DLC Architecture / 北极星宪章与混合同仓双轨 DLC 托管
+
+1. **Professional-First Restrained Optical Workbench / 专业优先轻量化「克制光学工作台」**：坚持以高频开发效率、清晰视觉层次与 300Hz 流畅度为第一目标，拒绝炫技堆料与视觉噪音。
+2. **Three-Tier Architecture Split / Core 骨肉 × 按需层 × DLC 三层切分**：
+   - **Core 骨肉层**：仅保留光学基底、统一侧栏控制中枢与核心交互骨架；
+   - **按需扩展层（On-Demand Channels）**：低频或可选功能全部独立通道化，开关关闭时严格满足 **0 编译、0 注入、0 常驻内存**；
+   - **DLC 外挂层（Hybrid Same-Repo Dual-Track）**：
+     - **纯 JS/CSS 轻包与统一目录 `manifest.json`**（如 `periodic-keyboard-3d`、主题包）托管于同仓 `--orphan` 分支并通过 **GitHub Pages** 分发；
+     - **原生 `.exe` 引擎 DLC**（如 `wallpaper-scene-engine` / `obsidian-prism-wgc-bridge.exe`）留在公开主仓由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 公开构建并经 **SignPath Foundation** 签名，随 `v*` GitHub Release 附 `SHA256SUMS.txt` 分发。
+3. **Fresh Install Restrained Defaults × 100% Legacy Inheritance / 全新安装专业克制默认态 × 老用户 100% 继承**：全新安装默认呈现克制高效的专业工作台；老用户已有 `config.json` 与个人偏好 100% 无损继承，绝不静默重置。
+4. **External Visual & Security Anchor Redlines / 外挂视觉与安全锚点红线**：所有外挂 DLC 严格受三类封闭范式（`theme` / `ui-addon` / `engine-dlc`）、文件后缀白名单、静态安全扫描及官方签核 SHA-256 信任根约束，绝不放行未签核第三方原生可执行文件。
+5. **Host Parity Sunset Law / 宿主追平退场法则**：一旦 Antigravity 宿主原生补齐同类能力且体验追平，Prism 对应通道按「默认关闭 → 标记废弃 → 安全退场」有序收缩，不与宿主叠床架屋。
+6. **`v1.1.0` Three-Step Surgical Slimming / `v1.1.0` 三步外科瘦身**：
+   - **Step 1**：正式下线历史 `Ch9` (`settings-panel.js`) 旧设置模态框，全权由 `Ch20` (`prismDock`) 接管；
+   - **Step 2**：将 `Ch1` 剩余非首屏视觉特效继续下沉至按需通道，把 `Ch1` 压降至 **`<= 280 KB`**；
+   - **Step 3**：建立并锁死**宿主 DOM 锚点配额**，控制对宿主不稳定选择器的依赖面。
+
 ---
 
 ## 2. On-Demand Channel Registry / 按需通道槽位登记表 (`src/channels/registry.cjs`)
 
 To prevent channel collisions and core bundle bloat, every injected module is governed by [`src/channels/registry.cjs`](../src/channels/registry.cjs) as the single source of truth and enforced by [`test/gates/bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs):
 
-- **Core Entry `Ch1` (Core Runtime)**: Hard ceiling **`< 390,000 B`** (W6 ratchet `<= 389,200 B`; `crystal-prism-core.js` resides in `Ch14`, current baseline `auto = 378,896 B`). Non-first-paint heavy modules must never be added to `Ch1`. *(主入口硬上限 `< 390,000 B`，严禁塞入非首屏重模块)*
-- **Allocated On-Demand / Deferred Channels (17 channels total: `Ch2`–`Ch17`, incl. `Ch4.5`)**:
+- **Core Entry `Ch1` (Core Runtime)**: Hard ceiling **`< 450,000 B`** across `auto` + all 9 locales (per [`ADR-008`](./adr/ADR-008-budget-headroom-and-anti-obfuscation.md), live ceiling verified by [`test/gates/bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs); `crystal-prism-core.js` resides in `Ch14`). Non-first-paint heavy modules must never be added to `Ch1`. *(主入口硬上限 `< 450,000 B`，以 `bundle-budget.test.mjs` 实测为准，严禁塞入非首屏重模块)*
+- **Allocated On-Demand / Deferred Channels (26 channels in [`src/channels/registry.cjs`](../src/channels/registry.cjs), live budgets enforced by `npm run test:gates`)**:
 
 | Channel | ID | Module Label | Tier | Primary Config Keys | Budget (`budgetBytes`) | Default State |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -53,18 +70,27 @@ To prevent channel collisions and core bundle bloat, every injected module is go
 | `Ch4` | `hostI18n` | Host UI Localization | `i18n` | `hostLocalization`, `language` | `573,440 B` (`560 KB`) | `auto` (on-demand) |
 | `Ch4.5` | `swarmI18n` | Swarm Board Localization (`oopif-swarm`) | `i18n` | `hostLocalization`, `language` | `49,152 B` (`48 KB`) | `auto` (on-demand) |
 | `Ch5` | `thought` | Thought Stream Translator | `addon` | `thoughtTranslate`, `thoughtTrigger`, `thoughtView` | `163,840 B` (`160 KB`) | `off` |
-| `Ch6` | `inlineDiff` | Inline Diff Preview | `core` | — | `57,344 B` (`56 KB`) | `on` |
+| `Ch6` | `inlineDiff` | Inline Diff Preview | `core` | `inlineDiff` | `57,344 B` (`56 KB`) | `on` |
 | `Ch7` | `wallpaper` | Background Wallpaper Studio | `studio` | — | `65,536 B` (`64 KB`) | On-demand mount |
 | `Ch8` | `periodicPicker` | Periodic Model Picker (2D default / 3D optional) | `studio` | `periodicModelPicker` | `839,680 B` (`820 KB`) | `on` (`standard` 2D) |
 | `Ch9` | `settings` | Settings Panel & Full Locales (`on-demand-rpc`) | `addon` | `language`, `performanceMode`, `homeGlow`, `projectPartitions`, etc. | `512,000 B` (`500 KB`) | Modal on-demand |
-| `Ch10` | `mascot` | Dual Mascot Rig | `addon` | `mascot` | `131,072 B` (`128 KB`) | `crab` (`on`) |
+| `Ch10` | `mascot` | Dual Mascot Rig | `addon` | `mascot` | `147,456 B` (`144 KB`) | `crab` (`on`) |
+| `Ch10.5` | `mascotBond` | Mascot Bond & 18-Interaction Codex | `addon` | `mascot` | `65,536 B` (`64 KB`) | `off` (`0 B`, on-demand) |
 | `Ch11` | `suggester` | Prompt Suggester | `addon` | — | `73,728 B` (`72 KB`) | `on` |
-| `Ch12` | `homeStudio` | Home Studio Dashboard | `studio` | `homeLayout` | `57,344 B` (`56 KB`) | `studio` (`on`) |
-| `Ch13` | `telemetry` | Telemetry Bar & Physical Vial | `runtime` | `telemetryModule`, `telemetryQuotaMode`, `language` | `131,072 B` (`128 KB`) | `auto` |
-| `Ch14` | `effortSlider` | Reasoning Effort Slider (incl. `crystal-prism-core.js`) | `runtime` | `effortSliderModule`, `effortMemory` | `131,072 B` (`128 KiB`, ~`119,131 B`) | `auto` |
-| `Ch15` | `workbenchEnhancer` | Workbench Deep-Surface Enhancer | `runtime` | `sidebarNavFold`, `scrollBottomMotion`, `sidebarRestyle`, `motionLevel` | `57,344 B` (`56 KB`) | `on` |
+| `Ch12` | `homeStudio` | Home Studio Dashboard | `studio` | `homeLayout` | `73,728 B` (`72 KB`) | `studio` (`on`) |
+| `Ch13` | `telemetry` | Telemetry Bar & Physical Vial | `runtime` | `telemetryModule`, `telemetryQuotaMode`, `telemetryMetrics`, `telemetrySpeedCard`, `telemetryCardOrder`, `language` | `147,456 B` (`144 KB`) | `auto` |
+| `Ch14` | `effortSlider` | Reasoning Effort Slider (incl. `crystal-prism-core.js`) | `runtime` | `effortSliderModule`, `effortMemory` | `147,456 B` (`144 KB`) | `auto` |
+| `Ch15` | `workbenchEnhancer` | Workbench Deep-Surface Enhancer | `runtime` | `sidebarNavFold`, `scrollBottomMotion`, `sidebarRestyle`, `motionLevel` | `73,728 B` (`72 KB`) | `on` |
 | `Ch16` | `contextMenu` | Context Menu & `/btw` Side Chat | `runtime` | `contextMenu`, `language`, `motionLevel` | `28,672 B` (`28 KB`) | `on` |
 | `Ch17` | `projectPartitions` | Project Partitions 3-Level Hierarchy | `addon` | `projectPartitions`, `language` | `65,536 B` (`64 KB`) | `off` (`0 B`) |
+| `Ch18` | `sidePanelVtabs` | Side-Panel Vertical Tabs | `addon` | `sidePanelVerticalTabs` | `114,688 B` (`112 KB`) | `off` (`0 B`) |
+| `Ch19` | `customAssets` | Custom CSS & UI/Terminal Fonts | `addon` | `customCss`, `uiFont`, `uiFontCustom`, `terminalFont`, `terminalFontCustom` | `49,152 B` (`48 KB`) | `off` (`0 B`) |
+| `Ch20` | `prismDock` | Unified Prism Dock & Settings Studio | `addon` | `language`, `themeOverride`, `themeId`, `showDownloadableContent`, `hiddenDockTabs`, `prismDockPinned` | `294,912 B` (`288 KB`) | `on` (`hiddenDockTabs` / `features`) |
+| `Ch22` | `visualAccents` | Visual Accents (User Bubbles & Duotone Permission Icons) | `addon` | `userBubbleStyle`, `permissionIconTone` | `40,960 B` (`40 KB`) | `classic` / `off` (`0 B`) |
+| `Ch23` | `promptEnhancer` | Prompt Enhancer | `addon` | `promptEnhancer`, `hiddenDockTabs`, `language` | `65,536 B` (`64 KB`) | `off` (`0 B`) |
+| `Ch24` | `contextGuard` | Context Guard & Auto-Compact | `addon` | `contextGuard`, `compactThreshold`, `language` | `65,536 B` (`64 KB`) | `off` (`0 B`) |
+| `Ch25` | `composerDrafts` | Composer Draft Persistence | `addon` | `composerDrafts`, `language` | `32,768 B` (`32 KB`) | `off` (`0 B`) |
+| `Ch26` | `hostPerf` | Antigravity Host Performance Accelerator | `runtime` | `hostPerf`, `motionLevel`, `performanceMode` | `32,768 B` (`32 KB`) | `on` (`0 B` when `off`) |
 
 ### `Ch18+` Reserved Channel Slot Registry / `Ch18+` 预留通道槽位表 & 准入规则
 
@@ -72,11 +98,16 @@ To prevent channel slot collisions across parallel backlog PRs and upcoming arch
 
 | Reserved Channel | ID | Assigned Owner / Source (`归属来源`) | Purpose & Notes (`定位与备注`) |
 | --- | --- | --- | --- |
-| `Ch18` | `sidePanelVtabs` | [PR #104](https://github.com/RMvdesi/obsidian-prism/pull/104) (`@Chil1T`) | Side-panel vertical tabs *(default-off + hideable tab compliant)* |
-| `Ch19` | `customStyle` | [PR #185](https://github.com/RMvdesi/obsidian-prism/pull/185) (`@Chil1T`) | Custom stylesheet channel *(default-off + hideable tab compliant)* |
-| `Ch20` | `prismDock` | Core Team (`自研`) | Unified right-hand Prism Settings & Control Sidebar Dock *(右侧统一棱镜设置控制板)* |
-| `Ch21` | `wallpaperStudio` | Core Team (`预留`) | Wallpaper graduation slot *(or consolidated into `Ch11` / `prismDock`)* *(Wallpaper 转正预留 / 或与 `Ch11` 融合)* |
-| `Ch22+` | *Queue / RFC* | Scheduled Backlog ([PR #118](https://github.com/RMvdesi/obsidian-prism/pull/118) / [PR #141](https://github.com/RMvdesi/obsidian-prism/pull/141)) & New RFCs | Reserved for pre-`v1.0.8` scheduled backlog PRs (`#118` / `#141`) and future approved RFC reservations *(预留给已排期存量 PR 及后续 RFC 领号)* |
+| `Ch18` | `sidePanelVtabs` | `v1.0.9` Shipped / 已在 `v1.0.9` 实装 ([PR #104](https://github.com/RMvdesi/obsidian-prism/pull/104), `@Chil1T`) | Side-panel vertical tabs; default `off` (`0 B`) *(侧边栏垂直标签页，已在 `v1.0.9` 实装，默认关闭态 `0 B`)* |
+| `Ch19` | `customAssets` | `v1.0.9` Shipped / 已在 `v1.0.9` 实装 ([PR #185](https://github.com/RMvdesi/obsidian-prism/pull/185), `@Chil1T`) | Custom CSS (`custom.css`) & UI/terminal fonts; default `off` (`0 B`) *(自定义样式表与 UI/终端字体通道，已在 `v1.0.9` 实装，默认关闭态 `0 B`)* |
+| `Ch20` | `prismDock` | Core Team (`Allocated / Active`) | Unified right-hand Prism Dock & Settings Studio *(右侧统一棱镜侧边栏与设置控制板)* |
+| `Ch21` | `wallpaperStudio` | Core Team (`Reserved / Consolidated into Ch7 & Ch20 prismDock`) | Wallpaper graduation slot consolidated into `Ch7` & `Ch20` `prismDock` *(Wallpaper 转正并合入 `Ch7` 与 `Ch20 prismDock`)* |
+| `Ch22` | `visualAccents` | Core Team (`Allocated / Active`) | On-demand user bubble styles (`prism` / `aura`) & duotone flat permission icons (`duotone`); default `classic` + `off` = `0 B` *(按需气泡质感与双色棱镜权限图标，默认关闭态 `0 B`)* |
+| `Ch23` | `promptEnhancer` | `v1.0.9` Shipped / 已在 `v1.0.9` 实装 ([PR #118](https://github.com/RMvdesi/obsidian-prism/pull/118)) | Prompt enhancer on-demand channel; default `off` (`0 B`) *(提示词一键增强按需通道，已在 `v1.0.9` 实装，默认关闭态 `0 B`)* |
+| `Ch24` | `contextGuard` | `v1.0.9` Shipped / 已在 `v1.0.9` 实装 ([PR #141](https://github.com/RMvdesi/obsidian-prism/pull/141)) | Context guard & auto-compact shield; default `off` (`0 B`) *(上下文临界守护与自动压缩通道，已在 `v1.0.9` 实装，默认关闭态 `0 B`)* |
+| `Ch25` | `composerDrafts` | Core Team (`Allocated / Active`, Issue #260) | Composer draft persistence across restarts; default `off` (`0 B`) *(输入框未发送草稿跨重启保存按需通道，默认关闭态 `0 B`)* |
+| `Ch26` | `hostPerf` | Core Team (`Allocated / Active`) | Antigravity host performance accelerator (safe containment, IO offscreen pause, streaming turn offload); default `on` (`0 B` when `off`) *(宿主性能加速引擎：安全隔离、离屏动画休眠、长对话流式历史减载，关闭态 `0 B`)* |
+| `Ch27+` | *TBD / 待议* | Queue / New RFCs | Reserved for future approved RFC channel reservations *(预留给后续已对齐 RFC 领号，待议)* |
 
 1. **Issue / RFC First**: Any proposal touching **> 3 files** or adding a **`Ch18+` on-demand channel** **MUST first submit a GitHub Issue / RFC** to align on product necessity, Non-Goals, config keys, and byte budget before implementation, and receive an assigned channel slot from maintainers (see [Discussions #205](https://github.com/RMvdesi/obsidian-prism/discussions/205)). *(先领号，再开工：>3 文件新功能或新增 `Ch18+` 通道须先提 Issue/RFC 对齐并领号)*
 2. **Pause Policy for Unaligned Large PRs**: Large feature PRs opened without prior direction alignment and slot reservation will be paused without a review schedule to protect architecture hygiene and maintainer bandwidth. *(未对齐大 PR 暂停评审且不承诺排期)*

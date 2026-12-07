@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_ROOT_DIR, defaultCdp } from './constants.mjs';
 import { writeFileAtomicSync, canonicalRealpathSync } from './fs-atomic.mjs';
+import { cleanupLedgerSyncBestEffort } from './wallpaper-scene-ledger.mjs';
 
 export const WINDOWS_DAEMON_IMAGE_RE =
   /^(?:node|nodejs|obsidian-prism(?:-watcher)?|watcher|agy-claude-style|antigravity|electron|agy)(?:\.exe)?$/i;
@@ -62,9 +63,9 @@ export function parseTasklistCsvImageName(csvOutput, expectedPid) {
   return '';
 }
 
-export function queryWindowsProcessImageNameSync(pid, execFn = execFileSync) {
+export function probeWindowsProcessImageNameSync(pid, execFn = execFileSync) {
   const n = Number(pid);
-  if (!Number.isInteger(n) || n <= 0) return '';
+  if (!Number.isInteger(n) || n <= 0) return { status: 'exited', imageName: '' };
   try {
     const out = execFn('tasklist', ['/FI', `PID eq ${n}`, '/FO', 'CSV', '/NH'], {
       encoding: 'utf8',
@@ -72,10 +73,15 @@ export function queryWindowsProcessImageNameSync(pid, execFn = execFileSync) {
       timeout: 5000,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    return parseTasklistCsvImageName(out, n);
+    const imageName = parseTasklistCsvImageName(out, n);
+    return imageName ? { status: 'alive', imageName } : { status: 'exited', imageName: '' };
   } catch {
-    return '';
+    return { status: 'unknown', imageName: '' };
   }
+}
+
+export function queryWindowsProcessImageNameSync(pid, execFn = execFileSync) {
+  return probeWindowsProcessImageNameSync(pid, execFn).imageName;
 }
 
 export function verifyDaemonPidLockToken(pidFile, expectedPid, currentOwnerToken = '') {
@@ -229,6 +235,9 @@ export class PidLockManager {
     getCdp = () => null,
     loadedCdpVerifier = null,
     daemonPidVerifier = null,
+    sceneLedgerPath = '',
+    sidecarDataDir = '',
+    execFileSyncImpl = null,
   } = {}) {
     this.pidFile = pidFile;
     this.ownerToken = ownerToken;
@@ -236,6 +245,7 @@ export class PidLockManager {
     this._loadedCdpVerifier = typeof loadedCdpVerifier === 'function' ? loadedCdpVerifier : null;
     this._daemonPidVerifier = typeof daemonPidVerifier === 'function' ? daemonPidVerifier : null;
     this._ownerFileCache = null;
+    this._sceneLedgerOptions = { sceneLedgerPath, sidecarDataDir, execFileSyncImpl };
   }
 
   setLoadedCdpVerifier(fn) {
@@ -247,7 +257,10 @@ export class PidLockManager {
     inspectCommandLine = null,
     inspectProcess = null,
     queryTasklist = null,
-    killProcess = null,
+      killProcess = null,
+      sceneLedgerPath = this._sceneLedgerOptions.sceneLedgerPath,
+      sidecarDataDir = this._sceneLedgerOptions.sidecarDataDir,
+      execFileSyncImpl = this._sceneLedgerOptions.execFileSyncImpl,
   } = {}) {
     try {
       if (!this.pidFile) return false;
@@ -329,6 +342,7 @@ export class PidLockManager {
       const killer = typeof killProcess === 'function' ? killProcess : (pid) => process.kill(pid);
       try {
         killer(prevPid);
+        cleanupLedgerSyncBestEffort({ ledgerPath: sceneLedgerPath, sidecarDataDir, execFileSyncImpl });
         return true;
       } catch {
         return false;

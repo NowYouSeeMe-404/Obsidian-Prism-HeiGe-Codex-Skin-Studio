@@ -55,6 +55,8 @@ function createDomSandbox({ width = 1024, height = 800, lang = 'en' } = {}) {
       this.immediatePropagationStopped = false;
       this.target = init.target || null;
       this.key = init.key || '';
+      this.isComposing = Boolean(init.isComposing);
+      this.keyCode = Number(init.keyCode) || 0;
     }
     preventDefault() { this.defaultPrevented = true; }
     stopPropagation() { this.propagationStopped = true; }
@@ -802,13 +804,22 @@ test('Native click replay strictly dispatches Event instances (rejects plain obj
   assert.equal(escEv.defaultPrevented, true);
   assert.equal(ctrl.isOpen(), false);
 
-  /* Left micro-badge tap toggles instantly */
+  /* Unified whole-trigger interaction: short tap on left micro-badge must NOT instant-open 2D picker; 420ms long-press toggles it */
   const badge = sb.triggerBtn.querySelector('.ag-pp-mini-keycap');
   assert.ok(badge, 'Left micro-badge must be mounted inside model trigger');
   badge.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
-  assert.equal(ctrl.isOpen(), true);
+  sb.advance(50);
+  badge.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
+  assert.equal(ctrl.isOpen(), false, 'Short tap on left micro-badge must NOT open 2D picker (unified click -> native dropdown)');
+  await Promise.resolve();
   badge.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
-  assert.equal(ctrl.isOpen(), false);
+  sb.advance(430);
+  assert.equal(ctrl.isOpen(), true, '420ms long-press on trigger/badge must open 2D picker');
+  sb.doc.dispatchDocEvent('pointerup', { button: 0, target: badge });
+  badge.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
+  sb.advance(430);
+  assert.equal(ctrl.isOpen(), false, '420ms long-press while open must close 2D picker');
+  sb.doc.dispatchDocEvent('pointerup', { button: 0, target: badge });
 
   /* Short click on trigger text: dispatches real PointerEvent/MouseEvent instances + microtask setIsOpen(true) fallback */
   setIsOpenCalls.length = 0;
@@ -1085,22 +1096,25 @@ test('Phase 2 v4: zero low-power badge/copy across 9 locales, top prism reflecti
     assert.equal(LOW_POWER_RE.test(JSON.stringify(pack)), false, `Low-power wording leaked in ${loc}`);
   }
 
-  /* 2) CSS must remove legacy top monochrome bar / mode-pill and ship paired 0fr<->1fr drawer timings */
+  /* 2) CSS removes legacy mode-pill/top-beam/0fr-reflow and mounts independent ::before frosted glass compositor layer */
   const css = sb.win.__agPeriodic2dStyle.buildPicker2dCss();
   assert.equal(css.includes('mode-pill'), false, 'Legacy .ag-pp2d-mode-pill CSS must be removed');
-  assert.equal(css.includes('shell::before'), false, 'Legacy static top bar shell::before must be removed');
   assert.equal(css.includes('shell::after'), false, 'Legacy top sweep beam shell::after must be removed');
   assert.equal(css.includes('agPp2dBeam'), false, 'Legacy top beam keyframes must be removed');
+  assert.equal(css.includes('grid-template-rows:0fr'), false, 'Legacy 0fr layout reflow transition must be eliminated');
+  assert.equal(css.includes('grid-template-rows:1fr'), false, 'Legacy 1fr layout reflow transition must be eliminated');
   for (const token of [
-    'grid-template-rows:0fr',
-    'grid-template-rows:1fr',
+    '.ag-pp2d-shell::before{',
+    'backdrop-filter:blur(20px) saturate(145%)',
+    'transform:translateZ(0)',
+    'contain:layout style paint',
     '--p2-open-dur:130ms;--p2-close-dur:110ms',
     '--p2-open-dur:190ms;--p2-close-dur:165ms',
     '--p2-open-dur:230ms;--p2-close-dur:200ms',
     'cubic-bezier(0.22,1,0.36,1)',
     'cubic-bezier(0.4,0,0.2,1)',
   ]) {
-    assert.equal(css.includes(token), true, `Missing v4 drawer CSS token: ${token}`);
+    assert.equal(css.includes(token), true, `Missing v5 compositor frosted glass CSS token: ${token}`);
   }
 
   /* 3) Open mounts drawer + top prism reflection contract, removes bottom-right mode pill */
@@ -1123,19 +1137,17 @@ test('Phase 2 v4: zero low-power badge/copy across 9 locales, top prism reflecti
 
   /* 4) Closing starts graceful drawer retract & removes data-ag-cs-prism-box immediately to prevent ghost rim */
   const syncBeforeClose = rimSyncs.length;
-  const badge = sb.triggerBtn.querySelector('.ag-pp-mini-keycap');
-  badge.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
+  ctrl.close();
   assert.equal(ctrl.isOpen(), false);
   assert.equal(rootEl.getAttribute('data-closing'), '1');
   assert.equal(rootEl.getAttribute('data-open'), '0');
   assert.equal(shellEl.hasAttribute('data-ag-cs-prism-box'), false, 'Closing must strip data-ag-cs-prism-box immediately');
   assert.ok(rimSyncs.length > syncBeforeClose, 'Closing must notify __agPrismRimSync to clear rim');
 
-  /* 5) Mid-close anti-race revive: tapping micro-badge 90ms into 200ms ultra retract reuses SAME rootEl with 0 flicker / 0 duplicate DOM */
+  /* 5) Mid-close anti-race revive: reopening 90ms into 200ms ultra retract reuses SAME rootEl with 0 flicker / 0 duplicate DOM */
   sb.advance(90);
   assert.equal(sb.doc.querySelectorAll('#ag-prism-periodic-picker-root').length, 1, 'Closing drawer must stay mounted mid-retract');
-  badge.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 110, clientY: 690 }));
-  assert.equal(ctrl.isOpen(), true, 'Mid-close tap must revive drawer immediately');
+  assert.equal(ctrl.open(sb.triggerBtn), true, 'Mid-close reopen must revive drawer immediately');
   const rootsAfterRevive = sb.doc.querySelectorAll('#ag-prism-periodic-picker-root');
   assert.equal(rootsAfterRevive.length, 1, 'Mid-close revive must NEVER leave duplicate DOM roots');
   assert.equal(rootsAfterRevive[0], rootEl, 'Mid-close revive must reuse existing DOM root in place without remount flicker');
@@ -1357,7 +1369,9 @@ test('v1.0.8 Opt #2/#3/#4: PR #182 click debounce + ringOn skip, zero-reflow ope
   // 5) MRI Top 3: periodic-picker-stub.js <2048 B, 0 mouseenter prewarm, pointerdown/click/keydown real-intent only
   const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
   const stubSrc = fs.readFileSync(stubPath, 'utf8');
-  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 2048, `Stub must stay < 2048 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
+  assert.ok(stubSrc.split('\n').length >= 10, 'periodic-picker-stub.js must remain readable multi-line source');
+  assert.equal(stubSrc.includes("'g'+") || stubSrc.includes('.slice(0,-9)'), false, 'periodic-picker-stub.js must avoid obfuscated property concatenation');
   assert.equal(stubSrc.includes('mouseenter'), false, 'Stub must not contain mouseenter prewarm listener');
   const sbStub = createDomSandbox({ lang: 'en' });
   const rpcLog = [];
@@ -1371,6 +1385,9 @@ test('v1.0.8 Opt #2/#3/#4: PR #182 click debounce + ringOn skip, zero-reflow ope
   assert.equal(rpcLog.length, 0, 'Hovering trigger must trigger 0 RPC injections');
   sbStub.triggerBtn.dispatchEvent(new sbStub.Event('keydown', { bubbles: true, key: 'a' }));
   assert.equal(rpcLog.length, 0, 'Non-activation keydown must trigger 0 RPC injections');
+  sbStub.triggerBtn.dispatchEvent(new sbStub.Event('keydown', { bubbles: true, key: 'Enter', isComposing: true }));
+  sbStub.triggerBtn.dispatchEvent(new sbStub.Event('keydown', { bubbles: true, key: 'Enter', keyCode: 229 }));
+  assert.equal(rpcLog.length, 0, 'IME composition Enter / keyCode 229 must trigger 0 RPC injections');
   sbStub.triggerBtn.dispatchEvent(new sbStub.Event('keydown', { bubbles: true, key: 'Enter' }));
   assert.deepEqual(rpcLog, [{ action: 'request-periodic-picker', reason: 'keydown' }]);
   // Standalone click after cooldown window triggers click RPC
@@ -1379,4 +1396,82 @@ test('v1.0.8 Opt #2/#3/#4: PR #182 click debounce + ringOn skip, zero-reflow ope
   assert.equal(rpcLog.length, 2);
   assert.deepEqual(rpcLog[1], { action: 'request-periodic-picker', reason: 'click' });
   stub.destroy();
+});
+
+test('effortMemory="off" via data-ag-cs-effort-memory blocks ag.prism.effortMemory.v1 reads/writes in 2D picker', () => {
+  const sb = createDomSandbox({ lang: 'en' });
+  const { commits } = attachMockHost(sb.win, sb.triggerBtn);
+  sb.doc.documentElement.setAttribute('data-ag-cs-effort-memory', 'off');
+  sb.win.localStorage.setItem('ag.prism.effortMemory.v1', JSON.stringify({ gemini: 'high' }));
+
+  const ctrl = sb.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb.win, doc: sb.doc, mode: 'on' });
+  try {
+    assert.equal(ctrl.open(sb.triggerBtn), true);
+    const rootEl = sb.doc.getElementById('ag-prism-periodic-picker-root');
+    const effBtns = [...rootEl.querySelectorAll('.ag-pp2d-effort-btn')];
+    assert.ok(effBtns.length > 0, 'Expected effort buttons in 2D picker');
+    effBtns[effBtns.length - 1].dispatchEvent(new sb.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    rootEl.querySelector('[data-z="6"]')?.dispatchEvent(new sb.MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    const raw = sb.win.localStorage.getItem('ag.prism.effortMemory.v1');
+    assert.equal(raw, JSON.stringify({ gemini: 'high' }), 'effortMemory="off" must NOT mutate ag.prism.effortMemory.v1');
+    assert.ok(commits.length >= 1, 'Model switch must still commit normally when effortMemory is off');
+  } finally {
+    ctrl.destroy();
+  }
+});
+
+test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges and preserves single-core badges (#316)', () => {
+  const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
+  const stubSrc = fs.readFileSync(stubPath, 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
+  assert.equal(/[^\x00-\x7f]/.test(stubSrc), false, 'periodic-picker-stub.js must remain pure ASCII');
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(stubSrc), false, 'periodic-picker-stub.js must have 0 innerHTML');
+
+  const sb = createDomSandbox({ lang: 'en' });
+  delete sb.win.__agPeriodicFullLoaded;
+  delete sb.win.__agPrismPeriodicPicker;
+  vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
+
+  const cases = [
+    { text: 'Orchestrator Gemini 4 Neon (High)', aria: '', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
+    { text: '', aria: 'Orchestrator Gemini 4 Neon (High)', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Hydrogen', aria: '', sym: '0\u00b71H', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Carbon', aria: '', sym: '0\u00b76C', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Argon', aria: '', sym: '0\u00b7Ar', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator \u00b7 Claude Opus 4.6', aria: '', sym: '0\u00b7Op', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator (Sonnet)', aria: '', sym: '0\u00b7Sn', z: null, aux: 'orchestrator' },
+    { text: '\u7f16\u6392\u5668 Flash', aria: '', sym: '0\u00b7Fl', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Codex', aria: '', sym: '0\u00b7Cx', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator', aria: '', sym: 'OR', z: null, aux: 'orchestrator' },
+    { text: 'Gemini 4 Neon', aria: '', sym: 'Ne', z: '10', aux: null },
+    { text: 'Gemini 4 Carbon (High)', aria: '', sym: 'C', z: '6', aux: null },
+  ];
+
+  // Replace default triggerBtn with test triggers
+  sb.triggerBtn.remove();
+  const buttons = cases.map((c) => {
+    const btn = sb.doc.createElement('button');
+    btn.setAttribute('data-testid', 'model-selector-trigger');
+    btn.textContent = c.text;
+    if (c.aria) btn.setAttribute('aria-label', c.aria);
+    sb.doc.body.appendChild(btn);
+    return { btn, expected: c };
+  });
+
+  const stub = sb.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sb.win, doc: sb.doc });
+  try {
+    for (const { btn, expected } of buttons) {
+      const badge = btn.querySelector('.ag-pp-mini-keycap');
+      assert.ok(badge, `Expected badge for "${expected.text || expected.aria}"`);
+      assert.equal(badge.getAttribute('data-symbol'), expected.sym);
+      assert.equal(badge.getAttribute('data-z'), expected.z);
+      assert.equal(badge.getAttribute('data-aux-id'), expected.aux);
+      const zSpan = badge.querySelector('.ag-pp-mk-z');
+      const symSpan = badge.querySelector('.ag-pp-mk-sym');
+      assert.equal(zSpan?.textContent, expected.z ?? '');
+      assert.equal(symSpan?.textContent, expected.sym);
+    }
+  } finally {
+    stub.destroy();
+  }
 });

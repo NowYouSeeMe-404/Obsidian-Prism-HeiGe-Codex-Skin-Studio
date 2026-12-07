@@ -15,18 +15,11 @@ const {
 } = require('../config/schema.cjs');
 const { minifySingleSource } = require('./js-string-pool.cjs');
 
-// Channel 1 自身实际消费的最小运行时 key 集（Omni / InlineDiff 均在各自独立通道内自带完整 8 语表，无需重复打入 Channel 1 bootCfg）
+// Channel 1 自身实际消费的最小运行时 key 集（Home Studio / Omni / InlineDiff 各自通道内自带所需词条，无需打入 Ch1 bootCfg）
 const CH1_RUNTIME_UI_KEYS = Object.freeze([
-  'cacheRead', 'cacheShort', 'effortTitle', 'fiveHourLabel',
-  'homeLocalOnlyTag', 'homeLocalScopeNote', 'homeScopeActive', 'homeScopeActiveCount', 'homeScopeAll', 'homeScopeArchivedCount',
-  'kpiCacheHit', 'kpiCalls', 'kpiDays', 'kpiFavModel', 'kpiSessions', 'kpiTokens',
-  'noModelUsage',
   'optHost', 'optLightAlabaster', 'optLightCrystal', 'optMotionOff', 'optMotionStandard', 'optMotionSubtle',
   'optMotionUltra', 'optObsidian', 'optThoughtBilingual', 'optThoughtImmersive', 'optWarm',
-  'quotaEmptyHint', 'quotaJustNow', 'quotaLoading', 'quotaPoolsTitle', 'refreshBtnTitle', 'sessionsUnit',
-  'showLess', 'sidebarLessLabel', 'sidebarMoreLabel', 'studioPlaceholder', 'subagentsUnit', 'swarmBadge',
-  'tabModels', 'tabOverview', 'tabQuotas', 'thinkingEllipsis', 'tokenUnit', 'tokensInShort', 'tokensOutShort',
-  'weeklyLabel', 'workspaceAll', 'workspaceFilterAria',
+  'showLess', 'sidebarLessLabel', 'sidebarMoreLabel', 'studioPlaceholder', 'thinkingEllipsis',
 ]);
 
 function normalizeLangIdNode(rawLang, fallback = 'en') {
@@ -190,18 +183,16 @@ function createCh1Templates({
         const qa = (s) => D.querySelectorAll?.(s) || [];
         const rm = (s) => qa(s).forEach((n) => n.remove?.());
         const ra = (s) => de && s.split(',').forEach((a) => de.removeAttribute?.(a));
-        const P = (k) => W['__agPrism' + k];
+        const P = (k) => W['__agPrism' + k], sy = (k, on, ...a) => T(() => P(k)?.[on ? 'sync' : 'destroy']?.(...a));
         const dw = (s, p = '') => s.split(',').forEach((k) => { T(() => delete W[p + k]); T(() => delete G[p + k]); });
         T(() => (off(e?.telemetryModule) ? (api.detachTelemetry?.(), P('Telemetry')?.destroy?.()) : (P('Telemetry')?.sync?.(e), api.syncTelemetry?.())));
-        T(() => (off(e?.effortSliderModule) ? P('EffortSlider')?.destroy?.() : P('EffortSlider')?.sync?.(e)));
-        if (off(e?.contextMenu)) T(() => P('ContextMenu')?.destroy?.());
-        T(() => P('Thought')?.sync?.(e));
-        T(() => P('InlineDiff')?.sync?.(e));
-        T(() => (e?.omniModule === 'off' ? P('Omni')?.destroy?.() : P('Omni')?.sync?.(e, P('OmniServerMeta') || null)));
-        if (e?.sidebarStudio !== 'on') {
-          T(() => { P('Sidebar')?.sync?.(e, P('SidebarMeta') || null); P('Sidebar')?.destroy?.(); delete W.__agPrismSidebar; });
-          T(() => ra('data-ag-prism-mode,data-ag-prism-chat-kind,data-ag-prism-chat-telemetry,data-ag-cs-space,data-ag-cs-space-palette,data-ag-cs-space-accent'));
-        } else T(() => P('Sidebar')?.sync?.(e, P('SidebarMeta') || null));
+        sy('EffortSlider', !off(e?.effortSliderModule), e);
+        if (off(e?.contextMenu)) sy('ContextMenu', 0);
+        sy('InlineDiff', !off(e?.inlineDiff), e);
+        for (const k of 'Thought|VisualAccents|Dock'.split('|')) sy(k, 1, e);
+        sy('Omni', e?.omniModule !== 'off', e, P('OmniServerMeta') || null);
+        sy('Sidebar', 1, e, P('SidebarMeta') || null);
+        if (e?.sidebarStudio !== 'on') { sy('Sidebar', 0); delete W.__agPrismSidebar; ra('data-ag-prism-mode,data-ag-prism-chat-kind,data-ag-prism-chat-telemetry,data-ag-cs-space,data-ag-cs-space-palette,data-ag-cs-space-accent'); }
         T(() => {
           const m = e?.hostLocalization, l = e?.language, hi = W.__agPrismHostI18n;
           const navL = String((typeof navigator !== 'undefined' && (navigator.languages?.[0] || navigator.language)) || '').trim();
@@ -210,37 +201,26 @@ function createCh1Templates({
           else hi?.setMode?.('auto');
         });
         if (off(e?.mascot)) {
-          T(() => W.__agDualMascotRig?.dispose?.()); T(() => api.sync?.());
+          T(() => { W.__agDualMascotRig?.dispose?.(); P('MascotHop')?.dispose?.(); api.sync?.(); });
           T(() => qa('.ag-cs-crab,.ag-cs-dual-stage,.ag-cs-crab-stage,.ag-cs-mascot-stage,.ag-v2-mascot-stage,.ag-v2-habitat-prop').forEach((n) => { T(() => n.__agMascotApi?.dispose?.()); n.remove?.(); }));
           T(() => qa('[data-ag-cs-crab-anchor]').forEach((n) => n.removeAttribute?.('data-ag-cs-crab-anchor')));
-          ra('data-ag-cs-has-crab,data-ag-cs-mascot-drag');
-          dw('__agDualMascotRig,__agPrismMascotArt');
+          rm('#ag-prism-mascot-hop-style'); ra('data-ag-cs-has-crab,data-ag-cs-mascot-drag');
+          dw('__agDualMascotRig,__agPrismMascotArt,__agPrismMascotHop');
         }
-        if (e?.homeLayout && e.homeLayout !== 'studio') {
-          T(() => {
-            api.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.();
-            rm('.ag-cs-home-panel-seat,.ag-cs-home-panel'); ra('data-ag-prism-scope');
-            dw('__agPrismHomeStudioPanel,__agHomeStudioPanel');
-          });
-        }
+        if (e?.homeLayout && e.homeLayout !== 'studio') T(() => { api.detachHomeStudio?.(); rm('#ag-prism-studio-v101-css,.ag-cs-home-panel-seat,.ag-cs-home-panel'); ra('data-ag-prism-scope'); dw('__agPrismHomeStudioPanel,__agHomeStudioPanel'); });
         if (off(e?.periodicModelPicker)) {
           T(() => {
-            P('PeriodicStub')?.destroy?.();
-            P('PeriodicPicker')?.destroy?.();
+            sy('PeriodicStub', 0); sy('PeriodicPicker', 0);
             ra('data-ag-prism-periodic-picker,data-ag-pp-open,data-ag-pp-holding');
             rm('#ag-prism-periodic-stub-css,#ag-prism-periodic-picker-css,#ag-prism-periodic-picker-root,.ag-pp-hold-ring,.ag-pp-mini-keycap');
             dw('PeriodicStub,PeriodicStubFactory,PeriodicPicker,PeriodicPickerFactory,Keyboard3D,PeriodicKeyboard3D,OledScreen,GrainAssets', '__agPrism');
             dw('PendingOpen,FullLoaded,StubHash,AudioFx,ModelCatalog,HostBridge,BentoUi,PbrGrainAssets,OledScreen,Keyboard3D', '__agPeriodic');
           });
         }
-        T(() => P('ProjectPartitions')?.[e?.projectPartitions === 'on' || e?.projectPartitions === true ? 'sync' : 'destroy']?.(e));
-        if (de) {
-          if (e?.thoughtTranslate && e.thoughtTranslate !== 'off') de.setAttribute('data-ag-prism-thought-view', e.thoughtView === 'bilingual' ? 'bilingual' : 'immersive');
-          else de.removeAttribute('data-ag-prism-thought-view');
-          de.setAttribute('data-ag-prism-sidebar-studio', e?.sidebarStudio === 'on' ? 'on' : 'off');
-        }
+        sy('ProjectPartitions', e?.projectPartitions === 'on' || e?.projectPartitions === true, e);
+        de && (e?.thoughtTranslate && e.thoughtTranslate !== 'off' ? de.setAttribute('data-ag-prism-thought-view', e.thoughtView === 'bilingual' ? 'bilingual' : 'immersive') : ra('data-ag-prism-thought-view'), de.setAttribute('data-ag-prism-sidebar-studio', e?.sidebarStudio === 'on' ? 'on' : 'off'));
         T(() => {
-          const pm = e?.performanceMode;
+          const pm = P('BatteryPowerGuard')?.isBatterySaving?.(D) ? 'performance' : e?.performanceMode;
           if (P('DomBus')?.applyPerformanceMode) P('DomBus').applyPerformanceMode(pm, D, W);
           else if (de && pm) de.setAttribute('data-ag-cs-perf-mode', pm === 'eco' ? 'performance' : pm === 'auto' ? 'balanced' : pm);
           P('ApplyIgnoreReducedMotion')?.(!!e?.ignoreReducedMotion);
@@ -332,8 +312,9 @@ function createCh1Templates({
           return o + s.slice(a);
         } catch { return s; }
       };
-      let _ = null;
-      const H = () => (_ ??= X(__AG_INJ_CSS__)), A = () => W.__agPrism || W.__agClaudeStyle, M = () => W.__agPrismCssMgr;
+      let _ = null, __P = null;
+      const _U = () => { if (!__P) { const r = __AG_INJ_CSS__, i = r.indexOf('|'); if (i > 0 && /^\\d+$/.test(r.slice(0, i))) { const n = +r.slice(0, i); __P = [r.slice(i + 1, i + 1 + n), r.slice(i + 1 + n)]; } else __P = [r, '']; } return __P; };
+      const H = () => (_ ??= X((() => { const p = _U(), c = p[0]; p[0] = ''; return c; })())), A = () => W.__agPrism || W.__agClaudeStyle, M = () => W.__agPrismCssMgr;
       const K = () => {
         T(() => g(L)?.remove());
         T(() => { const o = W.__agClaudeStyle; if (o && (!W.__agPrism || Number(o.version) <= 2)) { f(o.destroy) && o.destroy(); delete W.__agClaudeStyle; } });
@@ -352,7 +333,9 @@ function createCh1Templates({
           const w = (x, v) => { s.getAttribute?.(x) != v && s.setAttribute?.(x, v); };
           z ? (s.textContent && (s.textContent = ''), w(B, '1')) : (s.hasAttribute?.(B) && s.removeAttribute?.(B), s.textContent != t && (s.textContent = t));
           w('data-ag-cs-css-hash', k); w('data-ag-cs-flat', k + ':' + (z ? 0 : t.length));
-          (s.parentNode != r || (!z && r.lastElementChild != s)) && r.appendChild(s);
+          const ch = [...(r.children || r.childNodes || [])], n = ch.find((q) => /^ag-prism-(?:wallpaper|wp-vars|project-partitions|visual-accents)-css$/.test(q?.id));
+          if (n && f(r.insertBefore)) (s.parentNode != r || (!z && ch.indexOf(s) > ch.indexOf(n))) && r.insertBefore(s, n);
+          else (s.parentNode != r || (!z && r.lastElementChild != s)) && r.appendChild(s);
         };
         const m = {
           cssHash: k, singlePack: !0, _disposed: !1,
@@ -361,7 +344,8 @@ function createCh1Templates({
             const z = a(); m.mode = z ? 'adopted' : 'style'; m.activeKeys = ['all']; m.activeBytes = c.length;
             if (z) {
               if (!h) { h = new C(); h.replaceSync(c); }
-              const x = l(); x.includes(h) || (D.adoptedStyleSheets = x.concat(h));
+              const x = l(), wi = x.findIndex((q) => q?.__agWpSheet), hi = x.indexOf(h);
+              if (hi < 0 || (wi >= 0 && wi < hi)) { const nx = x.filter((q) => q != h); wi < 0 ? nx.push(h) : nx.splice(wi, 0, h); D.adoptedStyleSheets = nx; }
               y('', !0);
             } else d(), y(c, !1);
             return m;
@@ -461,9 +445,9 @@ function createCh1Templates({
           j('data-ag-cs-aux-dual,data-ag-cs-model-overlay', (a) => Q('[' + a + ']').forEach((n) => n.removeAttribute(a)));
           Q('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"],.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-cs-inline-diff-box,.ag-cs-diff-ctx-menu,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
         });
-        j('__agPrismRepoBridge,__agPrismThoughtBridge,__agPrismUsageBridge,__agPrismOmniBridge', (k) => T(() => W[k]?.dispose?.()));
-        [I, L, ...p('ag-prism-settings-v101-css,ag-prism-studio-v101-css,ag-prism-omni-css,ag-prism-inline-diff-css,ag-prism-periodic-stub-css,ag-prism-periodic-picker-css')].map((i) => T(() => g(i)?.remove()));
-        j('__agPrismCssMgr,__agPrismPeriodicStub,__agPrismPeriodicStubFactory,__agPeriodicPendingOpen,__agPeriodicFullLoaded,__agPeriodicStubHash,__agPrismThought,__agPrismThoughtSettingsUi,__agPrismInlineDiff,__agPrismInlineDiffFactory,__agPrismInlineDiffResolve,__agPrismOmni,__agPrismContextMenu,__agPrism,__agClaudeStyle', (k) => { delete W[k]; delete G[k]; });
+        j('Repo,Thought,Usage,Omni', (x) => T(() => W['__agPrism' + x + 'Bridge']?.dispose?.()));
+        [I, L, ...j('settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
+        [...j('CssMgr,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
         j(',Factory,Ui,Host', (x) => { const k = '__agPrismProjectPartitions' + x; delete W[k]; delete G[k]; });
       };
       const r = () => String(D.readyState || '');

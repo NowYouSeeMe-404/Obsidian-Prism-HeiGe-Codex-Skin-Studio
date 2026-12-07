@@ -9,7 +9,7 @@ import { acquireLock, createRpcHandler, RPC_ACTIONS, startDaemon } from '../src/
 
 const bindingName = '__codexPrismRpc_0123456789abcdef', nonce = '0123456789abcdef0123456789abcdef';
 async function temp(t) { const dir = await mkdtemp(join(tmpdir(), 'prism-runtime-')); t.after(() => rm(dir, { recursive: true, force: true })); return dir; }
-const stream = `var S_CV = '[data-testid="conversation-view"]'; const PROSE_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"] [data-markdown-root]';`;
+const stream = `var S_CV = _ts('conversation-view'); const PROSE_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"] [data-markdown-root]';`;
 const smoothCaretStub = `var ED_SEL = '[data-testid="agent-input-box"] [contenteditable="true"]';`;
 const convAuraStub = `const CV_SEL = '[data-testid="conversation-view"]'; const RUNNING_SEL = '[data-testid="input-cancel-button"], [data-testid="stop-button"], [data-testid="cancel-button"], [data-testid="agent-loading"], [data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]';`;
 

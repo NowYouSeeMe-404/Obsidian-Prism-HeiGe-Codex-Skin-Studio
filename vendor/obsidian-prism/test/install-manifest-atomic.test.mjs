@@ -384,6 +384,7 @@ test('applyManifestAtomicUpgrade blocks path traversal (../evil) and refuses del
 test('Cross-platform sync parity: assets/screenshots excluded, remove.js aligns PURGE_DATA_FILES, user custom.css/wallpapers preserved on default uninstall, and packages include install-manifest.json', async () => {
   // 1) remove.js PURGE_EXACT_FILES aligns 100% with SSOT PURGE_DATA_FILES (including obsidian-prism-storage-guard-state.json)
   assert.ok(PURGE_DATA_FILES.includes('obsidian-prism-storage-guard-state.json'));
+  assert.ok(PURGE_DATA_FILES.includes('obsidian-prism-drafts.json'));
   assert.deepEqual([...removeMod.PURGE_EXACT_FILES].sort(), [...PURGE_DATA_FILES].sort());
 
   // 2) build-common & build-linux exclude assets/screenshots and include install-manifest.json
@@ -798,8 +799,15 @@ test('DEFAULT_OBSOLETE_PATHS covers retired dead files safely and copyDirRecursi
     'vendor/wallpaper/studio-ui/index.html',
     'vendor/wallpaper/studio-ui/studio.css',
     'vendor/wallpaper/studio-ui/studio.js',
-    'vendor/wallpaper/wallpaper-hud.js',
-    'vendor/wallpaper/wallpaper-procedural.js',
+    'vendor/wallpaper/studio-ui/studio-api.js',
+    'vendor/wallpaper/studio-ui/studio-app.js',
+    'vendor/wallpaper/studio-ui/studio-components.css',
+    'vendor/wallpaper/studio-ui/studio-gallery.js',
+    'vendor/wallpaper/studio-ui/studio-i18n.js',
+    'vendor/wallpaper/studio-ui/studio-layout.css',
+    'vendor/wallpaper/studio-ui/studio-pad.js',
+    'vendor/wallpaper/studio-ui/studio-state.js',
+    'vendor/wallpaper/studio-ui/studio-tokens.css',
     'tools/patch-asar.cjs',
     'src/channels/inject-runtime-channels.cjs',
   ];
@@ -816,6 +824,8 @@ test('DEFAULT_OBSOLETE_PATHS covers retired dead files safely and copyDirRecursi
     'vendor/wallpaper/wallpaper-client.js',
     'vendor/wallpaper/wallpaper-service.mjs',
     'vendor/wallpaper/wallpaper-settings-ui.js',
+    'vendor/wallpaper/wallpaper-hud.js',
+    'vendor/wallpaper/wallpaper-procedural.js',
   ]) {
     assert.equal(DEFAULT_OBSOLETE_PATHS.includes(activeFile), false, `Active runtime file must not be in DEFAULT_OBSOLETE_PATHS: ${activeFile}`);
   }
@@ -1058,4 +1068,20 @@ test('GAP-2: workbench/app.js, README.en.md, CHANGELOG.md are managed in sync ma
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+
+test('staged files accept equivalent Map, array and object inputs', () => {
+  const dir = mkTmp('prism-staged-inputs-');
+  try {
+    const entries = [{ path: 'sample.js', data: 'new' }];
+    const manifest = buildInstallManifest({ entries });
+    const inputs = [new Map([['sample.js', 'new']]), entries, { 'sample.js': 'new' }];
+    for (let i = 0; i < inputs.length; i++) {
+      const targetDir = path.join(dir, String(i));
+      applyManifestAtomicUpgrade({ targetDir, stagedFiles: inputs[i], manifest });
+      assert.equal(fs.readFileSync(path.join(targetDir, 'sample.js'), 'utf8'), 'new');
+    }
+    assert.throws(() => applyManifestAtomicUpgrade({ targetDir: path.join(dir, 'invalid'), stagedFiles: [null], manifest }), /Invalid staged file entry/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

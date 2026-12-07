@@ -705,7 +705,7 @@ test('任务 2: Daemon 透传思考 diagnose、接入 Channel 7 壁纸通道（m
     assert.equal(cdp.WALLPAPER_BINDING, '__agPrismWallpaperCall');
     assert.equal(typeof cdp.buildWallpaperExpression, 'function');
     assert.equal(typeof cdp.WALLPAPER_REMOVE_EXPRESSION, 'string');
-    assert.doesNotThrow(() => new vm.Script(cdp.buildWallpaperExpression()), 'Channel 7 expression must parse cleanly');
+    assert.doesNotThrow(() => new vm.Script(cdp.buildWallpaperExpression(cdp.DEFAULT_CONFIG)), 'Channel 7 expression must parse cleanly');
     assert.doesNotThrow(() => new vm.Script(cdp.WALLPAPER_REMOVE_EXPRESSION), 'Channel 7 remove expression must parse cleanly');
 
     // 1) attachTarget 两个合法主窗口 + 一个非宿主页面
@@ -718,8 +718,14 @@ test('任务 2: Daemon 透传思考 diagnose、接入 Channel 7 壁纸通道（m
       'ws://host/2': hostSession2,
       'ws://other/1': nonHostSession,
     };
+    const activeWpCfg = { ...cdp.DEFAULT_CONFIG, features: { wallpaper: true, mascot: false, ai: false } };
+    const origShouldWp = cdp.shouldEnableWallpaper;
+    const origBuildWp = cdp.buildWallpaperExpression;
     daemon.cdp = {
       ...daemon.cdp,
+      readConfig: () => ({ ...activeWpCfg }),
+      shouldEnableWallpaper: (cfg) => origShouldWp(cfg || activeWpCfg),
+      buildWallpaperExpression: (cfg, opts) => origBuildWp(cfg || activeWpCfg, opts),
       CdpSession: {
         connect: async (wsUrl) => sessionQueue[wsUrl],
       },

@@ -160,6 +160,8 @@ test('ui-runtime isolates sidebar hover mutations (0 sync/icon cascade), detects
     Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, Date, Promise, RegExp, JSON,
   };
   sb.window = sb; sb.globalThis = sb;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+  sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: () => '<svg></svg>' };
   vm.runInNewContext(uiSrc, sb);
   sb.__agCsUiMain({ motionLevel: 'ultra', sidebarRestyle: true, homeLayout: 'off', homeRipple: false, darkAura: 'vivid', darkAuraStyle: 'neon' });
 
@@ -454,6 +456,8 @@ test('PR #76 real sidebar-split, 2-level Base UI HoverCard portal isolation, hos
       Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, Date, Promise, RegExp, JSON,
     };
     sb.window = sb; sb.globalThis = sb;
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
+    sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: () => '<svg></svg>' };
     vm.runInNewContext(uiSrc, sb);
     sb.__agCsUiMain({ motionLevel: 'ultra', sidebarRestyle: true, homeLayout: 'off', homeRipple: false });
 

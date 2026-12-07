@@ -383,10 +383,10 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
     'RUNTIME_PARTS must not contain swarm-i18n files'
   );
 
-  // Layer A zh-CN.json (exact=4804, patterns=466)
+  // Layer A zh-CN.json (exact=4830, patterns=469)
   const hostDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json'), 'utf8'));
-  assert.equal(Object.keys(hostDict.exact).length, 4804);
-  assert.equal(hostDict.patterns.length, 466);
+  assert.equal(Object.keys(hostDict.exact).length, 4830);
+  assert.equal(hostDict.patterns.length, 469);
 
   // UTF-8 no BOM, pure LF, no new Map() in swarm-i18n-runtime.js
   for (const rel of ['vendor/host-i18n/swarm-zh-CN.json', 'vendor/host-i18n/swarm-i18n-runtime.js']) {
@@ -416,7 +416,11 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
 
   // Gate matrix for shouldEnableSwarmI18n
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'off', language: 'zh-CN' }), false);
-  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'en' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'en' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'ja' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-TW' }), false);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'zh-CN' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'on', language: 'tr' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'zh-CN' }), true);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'en' }), false);
   assert.equal(cdp.shouldEnableSwarmI18n({ hostLocalization: 'auto', language: 'auto' }, 'en-US'), false);
@@ -954,6 +958,8 @@ test('swarm-board-i18n 4: CdpSession flattened child session multiplexing and Da
       },
     });
     await new Promise((r) => setTimeout(r, 30));
+    assert.equal(daemon.swarmSessions.size, 1, 'New Swarm OOPIF target must be debounced for 250ms before attaching');
+    await new Promise((r) => setTimeout(r, 270));
     assert.equal(daemon.swarmSessions.size, 2);
     const sid2 = daemon.swarmSessions.get('swarm-tid-2').sessionId;
     mockBrowserSession.emit('Target.targetDestroyed', { targetId: 'swarm-tid-2' });
@@ -1360,8 +1366,11 @@ test('Wave P3-D: Swarm OOPIF skips 34KB re-injection when presence probe confirm
   const dupRes = handleBrowserTargetEvent(reg, { targetInfo: { ...target, title: 'Noisy title update' } });
   assert.equal(dupRes.skipped, true, 'Duplicate Swarm targetInfoChanged with identical URL must short-circuit');
   assert.equal(discoveredCalls, 1, 'Unchanged Swarm iframe URL must not re-trigger onSwarmTargetEvent on title churn');
-  handleBrowserTargetEvent(reg, { targetInfo: { ...target, url: 'plugin://swarm--swarm_board-4808/?token=t1&conversationId=c2' } });
-  assert.equal(discoveredCalls, 2, 'Changed Swarm iframe URL must trigger onSwarmTargetEvent');
+  const convChurnRes = handleBrowserTargetEvent(reg, { targetInfo: { ...target, url: 'plugin://swarm--swarm_board-4808/?token=t1&conversationId=c2' } });
+  assert.equal(convChurnRes.skipped, true, 'conversationId-only query churn on same Swarm target must short-circuit');
+  assert.equal(discoveredCalls, 1, 'conversationId-only URL change must not re-trigger onSwarmTargetEvent');
+  handleBrowserTargetEvent(reg, { targetInfo: { ...target, url: 'plugin://swarm--swarm_board-4808/?token=t2&conversationId=c2' } });
+  assert.equal(discoveredCalls, 2, 'Real Swarm iframe token/path change must still trigger onSwarmTargetEvent');
 });
 
 test('Security regression (CodeQL #44): SwarmSessionManager._buildPresenceProbeExpr escapes script/line-separator chars via serializeJsonForEval', async () => {
@@ -1404,4 +1413,73 @@ test('Security regression (CodeQL #44): SwarmSessionManager._buildPresenceProbeE
   };
   assert.equal(vm.runInNewContext(expr, sandboxMiss)?.mounted, false);
   assert.equal(vm.runInNewContext(mgr._buildPresenceProbeExpr(null), { window: {} })?.mounted, false);
+});
+
+test('#1801 P1-1: SwarmSessionManager debounces handleSwarmTargetEvent by 250ms and cancels transient OOPIF targets with 0 CDP attaches', async () => {
+  const { SwarmSessionManager } = await import('../src/daemon/swarm-session-manager.mjs');
+
+  // Verify default 250ms debounce contract
+  const defaultMgr = new SwarmSessionManager();
+  assert.equal(defaultMgr._attachDebounceMs, 250, 'SwarmSessionManager must default attachDebounceMs to 250ms');
+
+  const cdpCalls = [];
+  let seq = 1;
+  const managedTimers = new Set();
+  const fakeBrowser = {
+    closed: false,
+    async send(method, params = {}) {
+      cdpCalls.push({ method, params });
+      if (method === 'Target.attachToTarget') return { sessionId: `sid-${seq++}` };
+      if (method === 'Page.enable') return {};
+      if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: `scr-${seq++}` };
+      if (method === 'Runtime.evaluate') return { result: { value: { ok: true, status: 'active' } } };
+      return {};
+    },
+    onSessionEvent() {},
+    offSession() {},
+  };
+
+  const mgr = new SwarmSessionManager({
+    attachDebounceMs: 45,
+    getBrowserSession: () => fakeBrowser,
+    isRunning: () => true,
+    getManagedTimers: () => managedTimers,
+    getCdp: () => ({
+      isSwarmSidecarUrl: cdp.isSwarmSidecarUrl,
+      shouldEnableSwarmI18n: () => true,
+      buildSwarmI18nExpression: () => '(() => ({ ok: true, status: "active" }))()',
+      readConfig: () => ({ hostLocalization: 'on', language: 'zh-CN' }),
+      redactSensitiveUrl: (u) => u,
+    }),
+    log() {},
+  });
+
+  // 1) Transient OOPIF destroyed before debounce expires -> strictly 0 CDP calls
+  const transientTarget = { targetId: 'sw-transient', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-fast' };
+  const pTransient = mgr.handleSwarmTargetEvent(transientTarget);
+  assert.equal(cdpCalls.length, 0, 'Must NOT attach synchronously on targetCreated');
+  assert.equal(managedTimers.size, 1, 'Pending debounce timer must be tracked in managedTimers');
+  await new Promise((r) => setTimeout(r, 15));
+  mgr.cleanupSwarmSessionLocal('sw-transient');
+  const transientResult = await pTransient;
+  assert.equal(transientResult, false, 'Cancelled transient target event must resolve false');
+  assert.equal(managedTimers.size, 0, 'Cancelled debounce timer must be removed from managedTimers');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(cdpCalls.length, 0, 'Transient Swarm OOPIF destroyed within debounce window must issue 0 CDP attach calls');
+
+  // 2) Rapid URL churn on same targetId coalesces into a single attach after settle
+  const settledTarget1 = { targetId: 'sw-settled', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-1' };
+  const settledTarget2 = { targetId: 'sw-settled', type: 'iframe', url: 'plugin://swarm--swarm_board-4808/?conversationId=c-2' };
+  const p1 = mgr.handleSwarmTargetEvent(settledTarget1);
+  await new Promise((r) => setTimeout(r, 15));
+  const p2 = mgr.handleSwarmTargetEvent(settledTarget2);
+  assert.equal(cdpCalls.length, 0, 'Coalesced target updates within debounce window must still have 0 CDP calls');
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.equal(r1, true);
+  assert.equal(r2, true);
+  const attachCalls = cdpCalls.filter((c) => c.method === 'Target.attachToTarget');
+  assert.equal(attachCalls.length, 1, 'Settled Swarm OOPIF must attach exactly once after debounce');
+  assert.equal(mgr.swarmSessions.get('sw-settled')?.url, settledTarget2.url, 'Settled attach must use latest target URL');
+
+  mgr.cleanupAllSwarmSessionsLocal();
 });

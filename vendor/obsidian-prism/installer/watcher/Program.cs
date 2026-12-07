@@ -28,6 +28,9 @@ namespace AgyClaudeStyle.Watcher
         public string MainFrameId;
         public bool HasFrameTree;
         public readonly ConcurrentDictionary<long, FrameContextMeta> ContextFrames = new ConcurrentDictionary<long, FrameContextMeta>();
+        private long _pendingAckEpoch;
+        public void UpdatePendingAckEpoch(long epoch) { long cur; while (epoch > 0 && epoch > (cur = Interlocked.Read(ref _pendingAckEpoch))) { if (Interlocked.CompareExchange(ref _pendingAckEpoch, epoch, cur) == cur) return; } }
+        public long TakePendingAckEpoch() { return Interlocked.Exchange(ref _pendingAckEpoch, 0L); }
 
         public bool IsTrustedMainFrameBinding(Dictionary<string, object> p)
         {
@@ -277,30 +280,14 @@ namespace AgyClaudeStyle.Watcher
             int? port = CdpHelper.ReadPort(overridePort);
             if (!port.HasValue)
             {
-                WriteResult(
-                    outFile,
-                    false,
-                    InstallerI18n.Tr(
-                        "未找到调试端口文件，Antigravity 可能未运行",
-                        "Debug port file not found; Antigravity may not be running"
-                    ),
-                    null
-                );
+                WriteResult(outFile, false, InstallerI18n.Tr("未找到调试端口文件，Antigravity 可能未运行", "Debug port file not found; Antigravity may not be running"), null);
                 return 1;
             }
 
             List<CdpPageInfo> pages = await CdpHelper.ListPagesAsync(port.Value).ConfigureAwait(false);
             if (pages.Count == 0)
             {
-                WriteResult(
-                    outFile,
-                    false,
-                    InstallerI18n.Tr(
-                        "未找到 Antigravity 窗口页面",
-                        "No Antigravity window pages found"
-                    ),
-                    null
-                );
+                WriteResult(outFile, false, InstallerI18n.Tr("未找到 Antigravity 窗口页面", "No Antigravity window pages found"), null);
                 return 1;
             }
 
@@ -480,11 +467,7 @@ namespace AgyClaudeStyle.Watcher
                 catch { }
 
                 PluginManifest manifest = PluginManifest.Load(_baseDir);
-                Log(InstallerI18n.TrFormat(
-                    "[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID {0})，每 2 秒检查一次窗口",
-                    "[*] Obsidian Prism (obsidian-prism) watcher started (PID {0}), polling windows every 2s",
-                    selfPid
-                ));
+                Log(InstallerI18n.TrFormat("[*] Obsidian Prism (obsidian-prism) 守护模式启动 (PID {0})，每 2 秒检查一次窗口", "[*] Obsidian Prism (obsidian-prism) watcher started (PID {0}), polling windows every 2s", selfPid));
 
                 // 懒加载兜底脚本：仅在确认原生 Daemon 离线、需由 Watcher 接管时才读取拼接，避免热备态无谓 I/O 与内存占用
                 string currentExpr = "";
@@ -708,62 +691,69 @@ namespace AgyClaudeStyle.Watcher
                         session.On("Runtime.bindingCalled", (p) =>
                         {
                             if (!entry.IsTrustedMainFrameBinding(p)) return;
-                            object bNameObj;
-                            object payloadObj;
+                            object bNameObj, payloadObj;
                             if (!p.TryGetValue("name", out bNameObj)) return;
                             string bName = bNameObj as string;
-                            if (!string.Equals(bName, manifest.SettingBinding, StringComparison.Ordinal) &&
-                                !string.Equals(bName, "__agClaudeStyleSetting", StringComparison.Ordinal))
-                            {
-                                return;
-                            }
+                            if (!string.Equals(bName, manifest.SettingBinding, StringComparison.Ordinal) && !string.Equals(bName, "__agClaudeStyleSetting", StringComparison.Ordinal)) return;
                             if (!p.TryGetValue("payload", out payloadObj) || !(payloadObj is string)) return;
+                            string idJson = null;
+                            long clientEpoch = 0, ctxId = 0;
+                            Action<bool, string> sendSettingResolve = (ok, errMsg) =>
+                            {
+                                if (idJson == null || entry.Session == null) return;
+                                var resDict = new Dictionary<string, object>(StringComparer.Ordinal) { { "ok", ok }, { "config", ok ? CdpHelper.ReadConfig(_baseDir, manifest) : null } };
+                                if (clientEpoch > 0) resDict["epoch"] = clientEpoch;
+                                if (!ok) resDict["error"] = errMsg ?? "config_write_failed";
+                                string expr = "window.__agPrismSettingResolve?.(" + idJson + "," + MiniJson.Stringify(resDict, false) + ")";
+                                var evalParams = new Dictionary<string, object>(StringComparer.Ordinal) { { "expression", expr }, { "returnByValue", true }, { "awaitPromise", false } };
+                                if (ctxId > 0) evalParams["contextId"] = ctxId;
+                                CdpSession sess = entry.Session;
+                                Task.Run(async () => { try { await sess.SendAsync("Runtime.evaluate", evalParams, 5000).ConfigureAwait(false); } catch { } });
+                            };
                             try
                             {
-                                Dictionary<string, object> kv = MiniJson.ParseObject((string)payloadObj);
-                                object actObj;
-                                object entriesObj;
-                                if (kv.TryGetValue("action", out actObj) &&
-                                    string.Equals(actObj as string, "patch-batch", StringComparison.Ordinal) &&
-                                    kv.TryGetValue("entries", out entriesObj) &&
-                                    entriesObj is Dictionary<string, object>)
+                                var kv = MiniJson.ParseObject((string)payloadObj);
+                                object idObj, ctxObj, epObj;
+                                if (kv.TryGetValue("id", out idObj) && idObj != null)
                                 {
-                                    Dictionary<string, object> entriesDict = (Dictionary<string, object>)entriesObj;
-                                    if (CdpHelper.UpdateConfigBatch(_baseDir, manifest, entriesDict))
+                                    if (idObj is long || idObj is int || idObj is double) idJson = MiniJson.Stringify(idObj, false);
+                                    else if (idObj is string && ((string)idObj).Length > 0) idJson = MiniJson.StringifyString((string)idObj);
+                                }
+                                if (p.TryGetValue("executionContextId", out ctxObj) && ctxObj != null) { try { ctxId = Convert.ToInt64(ctxObj); } catch { ctxId = 0; } }
+                                if (!(kv.TryGetValue("clientEpoch", out epObj) && CdpHelper.TryGetSchemaInteger(epObj, out clientEpoch) && clientEpoch > 0)) clientEpoch = 0;
+                                bool syncPlugin = !string.IsNullOrEmpty(_pluginDir) && Directory.Exists(_pluginDir);
+                                object actObj, entriesObj;
+                                if (kv.TryGetValue("action", out actObj) && string.Equals(actObj as string, "patch-batch", StringComparison.Ordinal) &&
+                                    kv.TryGetValue("entries", out entriesObj) && entriesObj is Dictionary<string, object>)
+                                {
+                                    var entries = (Dictionary<string, object>)entriesObj;
+                                    if (CdpHelper.UpdateConfigBatch(_baseDir, manifest, entries))
                                     {
-                                        if (!string.IsNullOrEmpty(_pluginDir) && Directory.Exists(_pluginDir))
-                                        {
-                                            try { CdpHelper.UpdateConfigBatch(_pluginDir, manifest, entriesDict); } catch { }
-                                        }
-                                        Log(InstallerI18n.TrFormat(
-                                            "[⚙] 批量设置已保存 ({0} 项)",
-                                            "[⚙] Batch settings saved ({0} item(s))",
-                                            entriesDict.Count
-                                        ));
+                                        if (syncPlugin) { try { CdpHelper.UpdateConfigBatch(_pluginDir, manifest, entries); } catch { } }
+                                        if (clientEpoch > 0) entry.UpdatePendingAckEpoch(clientEpoch);
+                                        Log(InstallerI18n.TrFormat("[⚙] 批量设置已保存 ({0} 项)", "[⚙] Batch settings saved ({0} item(s))", entries.Count));
+                                        sendSettingResolve(true, null);
                                     }
+                                    else sendSettingResolve(false, "config_write_failed");
                                     return;
                                 }
-                                object kObj;
-                                object vObj;
+                                object kObj, vObj;
                                 if (kv.TryGetValue("key", out kObj) && kObj is string && kv.TryGetValue("value", out vObj))
                                 {
                                     string key = (string)kObj;
                                     if (CdpHelper.UpdateConfigSetting(_baseDir, manifest, key, vObj))
                                     {
-                                        if (!string.IsNullOrEmpty(_pluginDir) && Directory.Exists(_pluginDir))
-                                        {
-                                            try { CdpHelper.UpdateConfigSetting(_pluginDir, manifest, key, vObj); } catch { }
-                                        }
-                                        Log(InstallerI18n.TrFormat(
-                                            "[⚙] 设置已保存: {0} = {1}",
-                                            "[⚙] Setting saved: {0} = {1}",
-                                            key,
-                                            MiniJson.Stringify(vObj, false)
-                                        ));
+                                        if (syncPlugin) { try { CdpHelper.UpdateConfigSetting(_pluginDir, manifest, key, vObj); } catch { } }
+                                        if (clientEpoch > 0) entry.UpdatePendingAckEpoch(clientEpoch);
+                                        Log(InstallerI18n.TrFormat("[⚙] 设置已保存: {0}", "[⚙] Setting saved: {0}", key));
+                                        sendSettingResolve(true, null);
                                     }
+                                    else sendSettingResolve(false, "config_write_failed");
+                                    return;
                                 }
+                                sendSettingResolve(false, "config_write_failed");
                             }
-                            catch { }
+                            catch { if (idJson != null) sendSettingResolve(false, "config_write_failed"); }
                         });
 
                         await session.SendAsync("Runtime.enable", null, 5000).ConfigureAwait(false);
@@ -864,9 +854,8 @@ namespace AgyClaudeStyle.Watcher
                                             : "";
                                         string nextInlineDiffExpr = CdpHelper.BuildInlineDiffExpression(_baseDir, nextCfg);
                                         Dictionary<string, string> nextRuntimeChannels = RuntimeChannelFallback.LoadEnabledExpressions(_baseDir, nextCfg);
-                                        string fastCfgExpr = string.Equals(Path.GetFileName(changedName ?? ""), "config.json", StringComparison.OrdinalIgnoreCase)
-                                            ? CdpHelper.BuildConfigRefreshExpression(_baseDir, manifest)
-                                            : null;
+                                        bool isCfgChange = string.Equals(Path.GetFileName(changedName ?? ""), "config.json", StringComparison.OrdinalIgnoreCase);
+                                        string fastCfgExpr = isCfgChange ? CdpHelper.BuildConfigRefreshExpression(_baseDir, manifest) : null;
                                         string prevThoughtExpr;
                                         string prevInlineDiffExpr;
                                         Dictionary<string, string> prevRuntimeChannels;
@@ -888,9 +877,11 @@ namespace AgyClaudeStyle.Watcher
                                         {
                                             AttachedEntry entry = kv.Value;
                                             if (entry == null) continue;
+                                            long entryAck = isCfgChange ? entry.TakePendingAckEpoch() : 0L;
                                             try
                                             {
-                                                if (!string.IsNullOrEmpty(fastCfgExpr))
+                                                string entryFastCfgExpr = entryAck > 0 ? CdpHelper.BuildConfigRefreshExpression(_baseDir, manifest, entryAck) : fastCfgExpr;
+                                                if (!string.IsNullOrEmpty(entryFastCfgExpr))
                                                 {
                                                     await RuntimeChannelFallback.RemoveNewDocScriptAsync(entry.Session, entry.ScriptId).ConfigureAwait(false);
                                                     entry.ScriptId = await RuntimeChannelFallback.AddNewDocScriptAsync(entry.Session, nextExpr).ConfigureAwait(false);
@@ -925,11 +916,12 @@ namespace AgyClaudeStyle.Watcher
                                                     }
                                                     await RuntimeChannelFallback.SyncNewDocScriptsAsync(entry.Session, entry.RuntimeChannelScriptIds, nextRuntimeChannels, prevRuntimeIds).ConfigureAwait(false);
 
-                                                    Dictionary<string, object> fastRes = await entry.Session.EvaluateAsync(fastCfgExpr, false).ConfigureAwait(false) as Dictionary<string, object>;
+                                                    Dictionary<string, object> fastRes = await entry.Session.EvaluateAsync(entryFastCfgExpr, false).ConfigureAwait(false) as Dictionary<string, object>;
                                                     object refVal;
                                                     bool refreshed = fastRes != null && fastRes.TryGetValue("refreshed", out refVal) && refVal is bool && (bool)refVal;
                                                     if (!refreshed)
                                                     {
+                                                        if (entryAck > 0) entry.UpdatePendingAckEpoch(entryAck);
                                                         await entry.Session.EvaluateAsync(nextExpr, false).ConfigureAwait(false);
                                                     }
                                                     if (!string.IsNullOrEmpty(nextOmniExpr))
@@ -961,7 +953,7 @@ namespace AgyClaudeStyle.Watcher
                                                     n++;
                                                 }
                                             }
-                                            catch { }
+                                            catch { if (entryAck > 0) entry.UpdatePendingAckEpoch(entryAck); }
                                         }
                                         Log(InstallerI18n.TrFormat(
                                             "[↻] {0} 已变更，已热更新 {1} 个窗口",
@@ -1061,8 +1053,7 @@ namespace AgyClaudeStyle.Watcher
                                 if (!_noNativeDaemon && !string.IsNullOrEmpty(_pluginDir) && !ShouldSuppressNativeDaemonRespawn())
                                 {
                                     long nowTick = Environment.TickCount & int.MaxValue;
-                                    if ((lastDaemonBootTick == 0L || Math.Abs(nowTick - lastDaemonBootTick) >= 6000L) &&
-                                        portProbe.LivePort.HasValue)
+                                    if ((lastDaemonBootTick == 0L || Math.Abs(nowTick - lastDaemonBootTick) >= 6000L) && portProbe.LivePort.HasValue)
                                     {
                                         lastDaemonBootTick = nowTick;
                                         if (CdpHelper.EnsureNativeDaemonRunning(_pluginDir, overridePort, null, Log))
@@ -1095,10 +1086,7 @@ namespace AgyClaudeStyle.Watcher
                                 {
                                     string pCfg = Path.Combine(_pluginDir, "config.json");
                                     string bCfg = Path.Combine(_baseDir, "config.json");
-                                    if (File.Exists(pCfg) &&
-                                        !CdpHelper.IsUnsafeReparsePoint(pCfg) &&
-                                        !CdpHelper.IsUnsafeReparsePoint(bCfg) &&
-                                        (!File.Exists(bCfg) || File.GetLastWriteTimeUtc(pCfg) > File.GetLastWriteTimeUtc(bCfg)))
+                                    if (File.Exists(pCfg) && !CdpHelper.IsUnsafeReparsePoint(pCfg) && !CdpHelper.IsUnsafeReparsePoint(bCfg) && (!File.Exists(bCfg) || File.GetLastWriteTimeUtc(pCfg) > File.GetLastWriteTimeUtc(bCfg)))
                                     {
                                         CdpHelper.ClearReadOnlyAndHiddenAttributes(bCfg);
                                         File.Copy(pCfg, bCfg, true);
@@ -1115,10 +1103,7 @@ namespace AgyClaudeStyle.Watcher
                                     if (!yieldingToDaemon)
                                     {
                                         yieldingToDaemon = true;
-                                        Log(InstallerI18n.Tr(
-                                            "[~] 检测到本地守护服务运行中，Watcher 进入热备避让态",
-                                            "[~] Local background daemon detected; Watcher entering standby mode"
-                                        ));
+                                        Log(InstallerI18n.Tr("[~] 检测到本地守护服务运行中，Watcher 进入热备避让态", "[~] Local background daemon detected; Watcher entering standby mode"));
                                     }
                                 }
                                 exitEvent.Wait(750);
@@ -1127,10 +1112,7 @@ namespace AgyClaudeStyle.Watcher
                             if (yieldingToDaemon)
                             {
                                 yieldingToDaemon = false;
-                                Log(InstallerI18n.Tr(
-                                    "[+] 本地守护服务已离线，Watcher 接管实时注入",
-                                    "[+] Local background daemon offline; Watcher taking over live injection"
-                                ));
+                                Log(InstallerI18n.Tr("[+] 本地守护服务已离线，Watcher 接管实时注入", "[+] Local background daemon offline; Watcher taking over live injection"));
                             }
 
                             if (portProbe == null)
@@ -1159,23 +1141,14 @@ namespace AgyClaudeStyle.Watcher
                                 if (!lastLoggedStalePort.HasValue || lastLoggedStalePort.Value != portProbe.RawPort.Value)
                                 {
                                     lastLoggedStalePort = portProbe.RawPort.Value;
-                                    Log(InstallerI18n.TrFormat(
-                                        "[!] 检测到残留无效调试端口 {0}（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测",
-                                        "[!] Detected stale debug port {0} (connection refused/timed out); treating as inactive and checking bare-launch recovery",
-                                        portProbe.RawPort.Value
-                                    ));
+                                    Log(InstallerI18n.TrFormat("[!] 检测到残留无效调试端口 {0}（连接被拒绝/超时），视作无有效端口并转入裸启恢复检测", "[!] Detected stale debug port {0} (connection refused/timed out); treating as inactive and checking bare-launch recovery", portProbe.RawPort.Value));
                                 }
                                 if (lastPort.HasValue || attached.Count > 0)
                                 {
                                     closeAllAttached();
                                     lastPort = null;
                                     lastShortcutCheckTick = Environment.TickCount & int.MaxValue;
-                                    CdpHelper.EnsureAntigravityShortcutsOptIn(
-                                        _baseDir,
-                                        defaultWatcherDir,
-                                        shortcutStateDir,
-                                        Log
-                                    );
+                                    CdpHelper.EnsureAntigravityShortcutsOptIn(_baseDir, defaultWatcherDir, shortcutStateDir, Log);
                                 }
                             }
                             else
@@ -1184,10 +1157,7 @@ namespace AgyClaudeStyle.Watcher
                             }
 
                             int? livePort = portProbe.LivePort;
-                            bool isTransientProbeGrace = !livePort.HasValue &&
-                                                         !portProbe.IsStalePort &&
-                                                         portProbe.RawPort.HasValue &&
-                                                         hasActiveAttached;
+                            bool isTransientProbeGrace = !livePort.HasValue && !portProbe.IsStalePort && portProbe.RawPort.HasValue && hasActiveAttached;
                             if (!livePort.HasValue && !isTransientProbeGrace && hadLiveHost)
                             {
                                 hadLiveHost = false;
@@ -1285,12 +1255,7 @@ namespace AgyClaudeStyle.Watcher
                                     lastPort = livePort.Value;
                                     // 端口切换或重连后立即复检快捷方式（应对更新覆盖 .lnk）
                                     lastShortcutCheckTick = Environment.TickCount & int.MaxValue;
-                                    CdpHelper.EnsureAntigravityShortcutsOptIn(
-                                        _baseDir,
-                                        defaultWatcherDir,
-                                        shortcutStateDir,
-                                        Log
-                                    );
+                                    CdpHelper.EnsureAntigravityShortcutsOptIn(_baseDir, defaultWatcherDir, shortcutStateDir, Log);
                                 }
 
                                 List<Task> tasks = new List<Task>();
@@ -1301,10 +1266,7 @@ namespace AgyClaudeStyle.Watcher
                                         tasks.Add(attachAsync(pages[i]));
                                     }
                                 }
-                                if (tasks.Count > 0)
-                                {
-                                    await Task.WhenAll(tasks).ConfigureAwait(false);
-                                }
+                                if (tasks.Count > 0) { await Task.WhenAll(tasks).ConfigureAwait(false); }
                             }
                         }
                         catch { }
@@ -1430,26 +1392,32 @@ namespace AgyClaudeStyle.Watcher
                     {
                         if (!found && p.Id != selfPid)
                         {
-                            string name = (p.ProcessName ?? "").ToLowerInvariant();
-                            if (name == "antigravity" || name == "agy" || name.StartsWith("language_server", StringComparison.Ordinal))
-                            {
-                                found = true;
-                            }
+                            string n = (p.ProcessName ?? "").ToLowerInvariant();
+                            if (n.StartsWith("language_server", StringComparison.Ordinal) || ((n == "antigravity" || n == "agy") && (p.MainWindowHandle != IntPtr.Zero || !string.IsNullOrEmpty(p.MainWindowTitle)))) found = true;
                         }
                     }
                     catch { }
-                    finally
-                    {
-                        try { p.Dispose(); } catch { }
-                    }
+                    finally { try { p.Dispose(); } catch { } }
                 }
-                return found;
+                if (found) return true;
+                string lp = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Antigravity"), "lockfile");
+                if (File.Exists(lp)) { if (CdpHelper.IsUnsafeReparsePoint(lp)) return true; try { using (File.Open(lp, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) { } } catch { return true; } }
+                return false;
             }
-            catch
+            catch { return true; }
+        }
+        private static void AppendWatcherArchiveTrace(string evt, string detailJson)
+        {
+            try
             {
-                // 任何进程枚举异常一律 fail-closed，绝不冒险移动文件
-                return true;
+                string ad = GetConversationsArchiveDir();
+                if (string.IsNullOrEmpty(ad) || CdpHelper.IsUnsafeReparsePoint(ad)) return;
+                if (!Directory.Exists(ad)) Directory.CreateDirectory(ad);
+                string tp = Path.Combine(ad, "archive-trace.log");
+                if (CdpHelper.IsUnsafeReparsePoint(tp)) return;
+                File.AppendAllText(tp, "{\"ts\":\"" + DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture) + "\",\"pid\":" + Process.GetCurrentProcess().Id + ",\"event\":\"" + evt + "\"" + (string.IsNullOrEmpty(detailJson) ? "" : "," + detailJson) + "}\n", new UTF8Encoding(false));
             }
+            catch { }
         }
 
         private static bool IsExpectedArchiveWorkerProcessName(string processName)
@@ -1536,19 +1504,17 @@ namespace AgyClaudeStyle.Watcher
         {
             try
             {
-                string archiveDir = GetConversationsArchiveDir();
-                if (string.IsNullOrEmpty(archiveDir) || !Directory.Exists(archiveDir)) return false;
-                if (CdpHelper.IsUnsafeReparsePoint(archiveDir)) return true;
-                string pendingPath = Path.Combine(archiveDir, ".archive-task-pending.json");
-                if (!File.Exists(pendingPath)) return false;
-                if (CdpHelper.IsUnsafeReparsePoint(pendingPath)) return true;
-                DateTime tsUtc = File.GetLastWriteTimeUtc(pendingPath);
+                string ad = GetConversationsArchiveDir();
+                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad)) return false;
+                if (CdpHelper.IsUnsafeReparsePoint(ad)) return true;
+                string pp = Path.Combine(ad, ".archive-task-pending.json");
+                if (!File.Exists(pp)) return false;
+                if (CdpHelper.IsUnsafeReparsePoint(pp)) return true;
+                DateTime tsUtc = File.GetLastWriteTimeUtc(pp);
                 try
                 {
-                    string raw = File.ReadAllText(pendingPath, Encoding.UTF8).TrimStart('\uFEFF').Trim();
-                    Dictionary<string, object> parsed = MiniJson.ParseObject(raw);
-                    object reqObj;
-                    DateTime parsedTs;
+                    var parsed = MiniJson.ParseObject(File.ReadAllText(pp, Encoding.UTF8).TrimStart('\uFEFF').Trim());
+                    object reqObj; DateTime parsedTs;
                     if (parsed != null && parsed.TryGetValue("requestedAt", out reqObj) && TryParseIsoUtc(reqObj, out parsedTs)) tsUtc = parsedTs;
                 }
                 catch { }
@@ -1557,51 +1523,32 @@ namespace AgyClaudeStyle.Watcher
             }
             catch { return false; }
         }
-
         private static bool ShouldSuppressNativeDaemonRespawn()
         {
-            return Volatile.Read(ref _manualArchiveInFlight) == 1 ||
-                   HasPendingArchiveTask() ||
-                   HasActiveArchiveLockOrRecentRestore();
+            return Volatile.Read(ref _manualArchiveInFlight) == 1 || HasPendingArchiveTask() || HasActiveArchiveLockOrRecentRestore();
         }
 
         private static bool TryRunConversationArchiveScript(string argSuffix, int timeoutMs, ManualResetEventSlim exitEvent, out int exitCode, out bool timedOut, out string errMsg)
         {
-            exitCode = -1;
-            timedOut = false;
-            errMsg = null;
+            exitCode = -1; timedOut = false; errMsg = null;
             string scriptPath = ResolveConversationArchiveScriptPath();
             if (string.IsNullOrEmpty(scriptPath)) { errMsg = "conversation-archive.mjs not found"; return false; }
-            string runtimeExe = CdpHelper.FindFallbackNodeExecutable();
-            bool useElectronAsNode = false;
-            if (string.IsNullOrEmpty(runtimeExe))
-            {
-                runtimeExe = CdpHelper.FindAntigravityExecutable(null);
-                useElectronAsNode = !string.IsNullOrEmpty(runtimeExe);
-            }
-            if (string.IsNullOrEmpty(runtimeExe) || !File.Exists(runtimeExe)) { errMsg = "no usable Node/Electron runtime"; return false; }
+            string exe = CdpHelper.FindFallbackNodeExecutable();
+            bool eNode = false;
+            if (string.IsNullOrEmpty(exe)) { exe = CdpHelper.FindAntigravityExecutable(null); eNode = !string.IsNullOrEmpty(exe); }
+            if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) { errMsg = "no usable Node/Electron runtime"; return false; }
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = runtimeExe;
-                psi.Arguments = "\"" + scriptPath + "\" " + argSuffix;
-                psi.WorkingDirectory = Path.GetDirectoryName(scriptPath);
-                psi.UseShellExecute = false;
-                psi.CreateNoWindow = true;
-                if (useElectronAsNode) psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
+                var psi = new ProcessStartInfo { FileName = exe, Arguments = "\"" + scriptPath + "\" " + argSuffix, WorkingDirectory = Path.GetDirectoryName(scriptPath), UseShellExecute = false, CreateNoWindow = true };
+                if (eNode) psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
                 else psi.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
                 using (Process proc = Process.Start(psi))
                 {
                     if (proc == null) { errMsg = "Process.Start returned null"; return false; }
-                    DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-                    while (!proc.HasExited && DateTime.UtcNow < deadline)
-                    {
-                        if (exitEvent != null && exitEvent.IsSet) break;
-                        proc.WaitForExit(250);
-                    }
+                    DateTime dl = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+                    while (!proc.HasExited && DateTime.UtcNow < dl) { if (exitEvent != null && exitEvent.IsSet) break; proc.WaitForExit(250); }
                     if (proc.HasExited) { exitCode = proc.ExitCode; return true; }
-                    timedOut = true;
-                    return true;
+                    timedOut = true; return true;
                 }
             }
             catch (Exception ex) { errMsg = ex.Message; return false; }
@@ -1611,27 +1558,17 @@ namespace AgyClaudeStyle.Watcher
         {
             try
             {
-                string archiveDir = GetConversationsArchiveDir();
-                if (string.IsNullOrEmpty(archiveDir) || !Directory.Exists(archiveDir) || CdpHelper.IsUnsafeReparsePoint(archiveDir)) return;
-                string pendingPath = Path.Combine(archiveDir, ".archive-task-pending.json");
-                if (!File.Exists(pendingPath)) return;
-                if (CdpHelper.IsUnsafeReparsePoint(pendingPath))
-                {
-                    Log(InstallerI18n.Tr("[storage-guard] 检测到不安全的待执行归档移交路径（重解析点），已拒绝执行", "[storage-guard] Refusing unsafe pending archive handoff path (reparse point)"));
-                    return;
-                }
-                if (!HasPendingArchiveTask()) { try { File.Delete(pendingPath); } catch { } return; }
+                string ad = GetConversationsArchiveDir();
+                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad) || CdpHelper.IsUnsafeReparsePoint(ad)) return;
+                string pp = Path.Combine(ad, ".archive-task-pending.json");
+                if (!File.Exists(pp)) return;
+                if (CdpHelper.IsUnsafeReparsePoint(pp)) { Log(InstallerI18n.Tr("[storage-guard] 检测到不安全的待执行归档移交路径（重解析点），已拒绝执行", "[storage-guard] Refusing unsafe pending archive handoff path (reparse point)")); return; }
+                if (!HasPendingArchiveTask()) { try { File.Delete(pp); } catch { } return; }
                 if (Interlocked.CompareExchange(ref _manualArchiveInFlight, 1, 0) != 0) return;
-
-                string claimedPath = Path.Combine(archiveDir, ".archive-task-claimed-" + Guid.NewGuid().ToString("N") + ".json");
-                try
-                {
-                    if (CdpHelper.IsUnsafeReparsePoint(claimedPath)) { Interlocked.Exchange(ref _manualArchiveInFlight, 0); return; }
-                    File.Move(pendingPath, claimedPath);
-                }
+                string cp = Path.Combine(ad, ".archive-task-claimed-" + Guid.NewGuid().ToString("N") + ".json");
+                try { if (CdpHelper.IsUnsafeReparsePoint(cp)) { Interlocked.Exchange(ref _manualArchiveInFlight, 0); return; } File.Move(pp, cp); }
                 catch { Interlocked.Exchange(ref _manualArchiveInFlight, 0); return; }
-
-                Task.Run(() => RunClaimedArchiveTask(claimedPath, exitEvent));
+                Task.Run(() => RunClaimedArchiveTask(cp, exitEvent));
             }
             catch { }
         }
@@ -1641,29 +1578,17 @@ namespace AgyClaudeStyle.Watcher
             try
             {
                 Log(InstallerI18n.Tr("[storage-guard] Watcher 已接管离线归档/还原任务（完全脱离宿主 Job Object）", "[storage-guard] Watcher claimed offline archive/restore task (outside host Job Object)"));
-                int exitCode;
-                bool timedOut;
-                string errMsg;
+                int exitCode; bool timedOut; string errMsg;
                 if (!TryRunConversationArchiveScript("\"--run-task=" + claimedPath + "\"", 180000, exitEvent, out exitCode, out timedOut, out errMsg))
-                {
                     Log(InstallerI18n.TrFormat("[storage-guard] Watcher 接管离线归档/还原任务失败: {0}", "[storage-guard] Watcher archive/restore handoff failed: {0}", errMsg ?? "unknown"));
-                }
                 else if (timedOut)
-                {
                     Log(InstallerI18n.Tr("[storage-guard] Watcher 接管离线归档/还原任务等待超过 180 秒，已释放协调锁", "[storage-guard] Watcher archive/restore handoff wait exceeded 180s; releasing lock"));
-                }
                 else
-                {
                     Log(InstallerI18n.TrFormat("[storage-guard] Watcher 接管离线归档/还原任务完成 (exitCode={0})", "[storage-guard] Watcher archive/restore handoff finished (exitCode={0})", exitCode));
-                }
             }
             finally
             {
-                try
-                {
-                    if (!string.IsNullOrEmpty(claimedPath) && File.Exists(claimedPath) && !CdpHelper.IsUnsafeReparsePoint(claimedPath)) File.Delete(claimedPath);
-                }
-                catch { }
+                try { if (!string.IsNullOrEmpty(claimedPath) && File.Exists(claimedPath) && !CdpHelper.IsUnsafeReparsePoint(claimedPath)) File.Delete(claimedPath); } catch { }
                 Interlocked.Exchange(ref _manualArchiveInFlight, 0);
             }
         }
@@ -1734,10 +1659,7 @@ namespace AgyClaudeStyle.Watcher
                                     object activeActObj, handoffObj;
                                     string activeAct = activeObj.TryGetValue("action", out activeActObj) ? (activeActObj as string) : null;
                                     bool isHandoff = activeObj.TryGetValue("handoff", out handoffObj) && (handoffObj is bool) && (bool)handoffObj;
-                                    if ((isHandoff ||
-                                         string.Equals(activeAct, "restore-and-restart", StringComparison.Ordinal) ||
-                                         string.Equals(activeAct, "restore", StringComparison.Ordinal)) &&
-                                        ageSec < 30.0)
+                                    if ((isHandoff || string.Equals(activeAct, "restore-and-restart", StringComparison.Ordinal) || string.Equals(activeAct, "restore", StringComparison.Ordinal)) && ageSec < 30.0)
                                     {
                                         activeAlive = true;
                                     }
@@ -1807,20 +1729,16 @@ namespace AgyClaudeStyle.Watcher
             if (IsAntigravityOrLanguageServerRunning()) return;
             if (HasPendingArchiveTask() || HasActiveArchiveLockOrRecentRestore()) return;
 
-            int exitCode;
-            bool timedOut;
-            string errMsg;
+            int exitCode; bool timedOut; string errMsg;
+            AppendWatcherArchiveTrace("WATCHER_EXIT_FALLBACK_START", "\"mode\":\"subagents\",\"subagentMaxAgeHours\":2");
             if (TryRunConversationArchiveScript("--archive --subagent-hours=2", 60000, exitEvent, out exitCode, out timedOut, out errMsg))
             {
-                if (!timedOut)
-                {
-                    Log(InstallerI18n.TrFormat("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode={0})", "[storage-guard] Watcher auto-archive on exit finished (exitCode={0})", exitCode));
-                }
+                AppendWatcherArchiveTrace("WATCHER_EXIT_FALLBACK_DONE", "\"exitCode\":" + exitCode + ",\"timedOut\":" + (timedOut ? "true" : "false"));
+                if (!timedOut) Log(InstallerI18n.TrFormat("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode={0})", "[storage-guard] Watcher auto-archive on exit finished (exitCode={0})", exitCode));
             }
-            else if (!string.IsNullOrEmpty(errMsg) &&
-                     !string.Equals(errMsg, "conversation-archive.mjs not found", StringComparison.Ordinal) &&
-                     !string.Equals(errMsg, "no usable Node/Electron runtime", StringComparison.Ordinal))
+            else if (!string.IsNullOrEmpty(errMsg) && !string.Equals(errMsg, "conversation-archive.mjs not found", StringComparison.Ordinal) && !string.Equals(errMsg, "no usable Node/Electron runtime", StringComparison.Ordinal))
             {
+                AppendWatcherArchiveTrace("WATCHER_EXIT_FALLBACK_ERROR", "\"error\":\"launch-failed\"");
                 Log(InstallerI18n.TrFormat("[storage-guard] Watcher 退出兜底自动归档异常: {0}", "[storage-guard] Watcher auto-archive on exit error: {0}", errMsg));
             }
         }

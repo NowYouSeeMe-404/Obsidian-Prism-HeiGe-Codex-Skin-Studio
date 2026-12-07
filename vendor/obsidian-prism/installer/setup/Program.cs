@@ -698,90 +698,60 @@ namespace AgyClaudeStyle.Installer
         {
             // 绝对红线：严禁触碰 conversations_archive、Antigravity-Spark、prism-knowledge-space
             string hostCfgDir = CdpHelper.ResolveHostGeminiConfigDir(pluginDir);
+            string geminiRoot = !string.IsNullOrEmpty(hostCfgDir) ? Path.GetDirectoryName(hostCfgDir) : null;
+            Action<string, string> delProtectedDir = (dir, stopRoot) =>
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir) || IsDangerousRootPath(dir)) return;
+                try { AssertNoReparsePointChain(dir, stopRoot); SafeDeleteDirectory(dir); } catch { }
+            };
             if (!string.IsNullOrEmpty(hostCfgDir) && Directory.Exists(hostCfgDir) && !IsReparsePoint(hostCfgDir))
             {
-                string[] exactFiles = new string[]
-                {
-                    "obsidian-prism-config.backup.json",
-                    "obsidian-prism-thought.json",
-                    "obsidian-prism-thought-cache.json",
-                    "obsidian-prism-usage-rollup-cache.json",
-                    "obsidian-prism-storage-guard-state.json",
-                    "obsidian-prism-sidebar.json",
-                    "obsidian-prism-sidebar.json.lock",
-                    "obsidian-prism-wallpaper.json",
-                    "obsidian-prism-suggester.json",
+                string[] exactFiles = new string[] {
+                    "obsidian-prism-config.backup.json", "obsidian-prism-thought.json", "obsidian-prism-thought-cache.json",
+                    "obsidian-prism-usage-rollup-cache.json", "obsidian-prism-storage-guard-state.json",
+                    "obsidian-prism-sidebar.json", "obsidian-prism-sidebar.json.lock", "obsidian-prism-wallpaper.json",
+                    "obsidian-prism-suggester.json", "llm-profiles.json", "project-partitions.json",
+                    "obsidian-prism-proxy.json", "obsidian-prism-network-proxy.json", "obsidian-prism-we-props.json",
                 };
-                for (int i = 0; i < exactFiles.Length; i++)
-                {
-                    SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, exactFiles[i]));
-                }
-                try
-                {
-                    string[] bakFiles = Directory.GetFiles(hostCfgDir, "obsidian-prism-sidebar.json.v1*.bak");
-                    for (int i = 0; i < bakFiles.Length; i++)
-                    {
-                        SafeDeleteFileNoReparsePoint(bakFiles[i]);
-                    }
-                }
-                catch { }
+                foreach (string f in exactFiles) SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, f));
+                try { foreach (string f in Directory.GetFiles(hostCfgDir, "obsidian-prism-sidebar.json.v1*.bak")) SafeDeleteFileNoReparsePoint(f); } catch { }
 
+                string sidecarPluginDir = !string.IsNullOrEmpty(geminiRoot) ? Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism") : null;
                 string envTel = Environment.GetEnvironmentVariable("AG_PRISM_TELEMETRY_DIR");
-                string geminiRoot = Path.GetDirectoryName(hostCfgDir);
                 string telemetryDir = null;
                 if (!string.IsNullOrEmpty(envTel) && !string.IsNullOrEmpty(envTel.Trim()))
                 {
-                    if (IsAllowedTelemetryOverrideDir(envTel, geminiRoot))
-                    {
-                        telemetryDir = NormalizeDirPath(envTel.Trim());
-                    }
+                    if (IsAllowedTelemetryOverrideDir(envTel, geminiRoot)) telemetryDir = NormalizeDirPath(envTel.Trim());
                 }
-                else if (!string.IsNullOrEmpty(geminiRoot))
-                {
-                    telemetryDir = Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism", "telemetry");
-                }
-                if (!string.IsNullOrEmpty(telemetryDir) && Directory.Exists(telemetryDir) && !IsDangerousRootPath(telemetryDir))
-                {
-                    try
-                    {
-                        string stopRoot = Path.GetDirectoryName(hostCfgDir);
-                        AssertNoReparsePointChain(telemetryDir, stopRoot);
-                        SafeDeleteDirectory(telemetryDir);
-                    }
-                    catch { }
-                }
+                else if (!string.IsNullOrEmpty(sidecarPluginDir)) telemetryDir = Path.Combine(sidecarPluginDir, "telemetry");
+                delProtectedDir(telemetryDir, geminiRoot);
 
                 string envAddons = Environment.GetEnvironmentVariable("AG_PRISM_ADDONS_DIR");
-                string addonsDir = null;
-                string addonsStopRoot = geminiRoot;
+                string addonsDir = null, addonsStopRoot = geminiRoot;
                 if (!string.IsNullOrEmpty(envAddons) && !string.IsNullOrEmpty(envAddons.Trim()))
                 {
                     string matchedAddonsRoot;
-                    if (IsAllowedAddonsOverrideDir(envAddons, geminiRoot, out matchedAddonsRoot))
-                    {
-                        addonsDir = NormalizeDirPath(envAddons.Trim());
-                        addonsStopRoot = matchedAddonsRoot;
-                    }
+                    if (IsAllowedAddonsOverrideDir(envAddons, geminiRoot, out matchedAddonsRoot)) { addonsDir = NormalizeDirPath(envAddons.Trim()); addonsStopRoot = matchedAddonsRoot; }
                 }
-                else if (!string.IsNullOrEmpty(geminiRoot))
-                {
-                    addonsDir = Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism", "addons");
-                }
-                if (!string.IsNullOrEmpty(addonsDir) && Directory.Exists(addonsDir) && !IsDangerousRootPath(addonsDir))
+                else if (!string.IsNullOrEmpty(sidecarPluginDir)) addonsDir = Path.Combine(sidecarPluginDir, "addons");
+                delProtectedDir(addonsDir, addonsStopRoot);
+
+                if (!string.IsNullOrEmpty(sidecarPluginDir) && Directory.Exists(sidecarPluginDir) && !IsDangerousRootPath(sidecarPluginDir) && !IsReparsePoint(sidecarPluginDir))
                 {
                     try
                     {
-                        AssertNoReparsePointChain(addonsDir, addonsStopRoot);
-                        SafeDeleteDirectory(addonsDir);
+                        AssertNoReparsePointChain(sidecarPluginDir, geminiRoot);
+                        foreach (string f in new string[] { "obsidian-prism-wallpaper.json", "obsidian-prism-we-props.json", ".bundle-cache.json" }) SafeDeleteFileNoReparsePoint(Path.Combine(sidecarPluginDir, f));
+                        foreach (string cf in Directory.GetFiles(sidecarPluginDir, "*-cache.json")) SafeDeleteFileNoReparsePoint(cf);
+                        foreach (string d in new string[] { "dlc", "we-scene-props", ".bundle-cache" }) delProtectedDir(Path.Combine(sidecarPluginDir, d), sidecarPluginDir);
                     }
                     catch { }
                 }
             }
 
             string envUsageCache = Environment.GetEnvironmentVariable("PRISM_USAGE_CACHE_PATH");
-            string geminiRootForUsage = !string.IsNullOrEmpty(hostCfgDir) ? Path.GetDirectoryName(hostCfgDir) : null;
             string usageCacheStopRoot;
-            if (IsAllowedUsageCacheOverrideFile(envUsageCache, hostCfgDir, geminiRootForUsage, out usageCacheStopRoot))
+            if (IsAllowedUsageCacheOverrideFile(envUsageCache, hostCfgDir, geminiRoot, out usageCacheStopRoot))
             {
                 try
                 {
@@ -1422,7 +1392,7 @@ namespace AgyClaudeStyle.Installer
                     ),
                     RegistryValueKind.String
                 );
-                key.SetValue("DisplayVersion", version ?? "1.0.9-beta.2", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", version ?? "1.0.9-beta.9", RegistryValueKind.String);
                 key.SetValue("Publisher", "Obsidian Prism Contributors", RegistryValueKind.String);
                 key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);

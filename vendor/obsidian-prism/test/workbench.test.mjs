@@ -221,6 +221,7 @@ test('workbench & host runtime enforce GPU compositor optimization, 32% aura hei
   const cssSrc = fs.readFileSync(cssPath, 'utf8');
   const hostCssSrc = fs.readFileSync(hostCssPath, 'utf8');
   const extractedParts = [
+    'animated-icons.js',
     'conv-aura.js',
     'home-studio-panel.js',
     'home-ripple-host.js',

@@ -62,7 +62,7 @@ test('v2.34.0 Effort Slider: normalizes kebab-case slug effortIndex and unlocks 
     assert.equal(neonProf.baseName, 'Gemini 4 Neon');
     assert.deepEqual(neonProf.levels.map((l) => l.effort), ['low', 'medium', 'high', 'xhigh']);
     assert.equal(neonProf.currentEffort, 'xhigh');
-    assert.equal(neonProf.currentLabel, 'Extra');
+    assert.equal(neonProf.currentLabel, 'Extra High');
 
     const opusProf = effortSlider.resolveModelEffortProfile(ctx, 'Claude Opus 5.5');
     assert.equal(opusProf.locked, false);
@@ -269,10 +269,18 @@ test('v2.34.0 Telemetry adapter: enforces read-only allowlist, UUID guard, Proto
   const tm = trajectoryMetrics(normTraj);
   assert.equal(tm.rounds, 1);
   assert.equal(tm.model, 'Gemini 4 Carbon (High)');
-  assert.equal(tm.tps, 100);
+  assert.equal(tm.tps, 160);
+  assert.equal(tm.sessionTps, 160);
+  assert.equal(tm.windowTps, 160);
+  assert.equal(tm.responseTps, 100);
+  assert.equal(tm.rateBasis, 'total-output');
   assert.equal(tm.ttftSeconds, 2.5);
+  assert.equal(tm.latestTtftSeconds, 2.5);
   assert.equal(tm.toolSeconds, 5);
   assert.equal(tm.cache.hitRate, 0.9);
+  assert.equal(tm.cache.latestHitRate, 0.9);
+  assert.equal(tm.cache.breakCount, 0);
+  assert.equal(tm.cache.latestBreak, false);
   assert.equal(tm.cache.complete, true);
   assert.equal(tm.context.usedTokens, 128000);
   assert.equal(tm.context.maxTokens, 512000);
@@ -527,15 +535,12 @@ test('v2.34.0 Orchestrator patch: Claude planner shows Claude icon & tunable Orc
   assert.equal(cssSrc.includes('.ces-tick.is-on'), true);
   assert.equal(cssSrc.includes('.ces-knob-notch'), true);
 
-  // 5) ZCode / GLM / Z.ai & DeepSeek brand vector marks & row matching (PR #96)
-  assert.equal(typeof mgc.BRAND_PATHS.zcode, 'string');
-  assert.ok(mgc.BRAND_PATHS.zcode.length > 20);
+  // 5) Legacy BRAND_PATHS is retired in 2.38.0+ while ZCode / GLM / Z.ai & DeepSeek label classification stays intact
+  assert.equal(mgc.BRAND_PATHS, undefined);
   const glmRow = mgc.parseModelLabelInfo('GLM 5.3 · Mistral');
   assert.deepEqual(glmRow, { brand: 'zcode', tier: 'medium', isOrchestrator: false, camp: 'gemini' });
   const zcodeRow = mgc.parseModelLabelInfo('GLM-5.4 · ZCode (高)');
   assert.deepEqual(zcodeRow, { brand: 'zcode', tier: 'high', isOrchestrator: false, camp: 'gemini' });
-  assert.equal(typeof mgc.BRAND_PATHS.deepseek, 'string');
-  assert.ok(mgc.BRAND_PATHS.deepseek.length > 100);
   const dsRow = mgc.parseModelLabelInfo('DeepSeek V4.1 Flash · routing group Max');
   assert.deepEqual(dsRow, { brand: 'deepseek', tier: 'high', isOrchestrator: false, camp: 'gemini' });
 });
@@ -921,10 +926,10 @@ test('v2.34.0 Effort Slider: switching from Gemini 4 Neon (XHigh) to Gemini 4 Ca
   try {
     ctrl.sync({ effortSliderModule: 'auto' });
 
-    // 1) User selects Neon Extra (XHigh): trigger shows "Gemini 4 Neon Extra" while keeping exact React HostText nodes!
+    // 1) User selects Neon Extra High (XHigh): trigger shows "Gemini 4 Neon Extra High" while keeping exact React HostText nodes!
     currentSelected = neonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Neon Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Neon Extra High');
     assert.equal(outerSpan.firstChild, reactModelText, 'Model base TextNode reference must be preserved');
     assert.equal(effortSpan.firstChild, reactEffortText, 'Effort Span HostText reference must NEVER be replaced via textContent');
     assert.equal(effortSpan.style.color, '#8b5cf6', 'Neon Extra should display max-tier purple');
@@ -1213,10 +1218,10 @@ test('Issue #11: multi-HostText effortSpan (React 19 [" ", "Medium"]) & extra sp
   try {
     ctrl.sync({ effortSliderModule: 'auto' });
 
-    // 1) 滑块开启态：切到 Argon Extra (XHigh) -> 两枚 React HostText 均保持挂载且额外原生 span 不被删除
+    // 1) 滑块开启态：切到 Argon Extra High (XHigh) -> 两枚 React HostText 均保持挂载且额外原生 span 不被删除
     currentSelected = argonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra High');
     assert.equal(reactSpaceText.isConnected, true, 'Leading space HostText must remain connected');
     assert.equal(reactEffortText.isConnected, true, 'Effort HostText must NEVER be detached by _setTxt');
     assert.equal(extraNativeSpan.isConnected, true, 'Extra native <span> inside outerSpan must NEVER be removed');
@@ -1593,12 +1598,12 @@ test('Issue #16 + PR #12 + Issue #11: React 19 multi-HostText [" ", "Medium"] ->
     assert.equal(reactEffortText.isConnected, true);
     assert.equal(extraNativeSpan.isConnected, true);
 
-    // Real tier change Medium -> Extra updates all 3 sites while keeping React 19 HostText nodes intact
+    // Real tier change Medium -> Extra High updates all 3 sites while keeping React 19 HostText nodes intact
     currentSelected = argonXHigh;
     win.__agCodexEffortSliderInstance.rescan();
-    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra');
-    assert.equal(sibSpan.textContent, 'Extra');
-    assert.equal(valEl.textContent, 'Extra');
+    assert.equal(outerSpan.textContent, 'Gemini 4 Argon Extra High');
+    assert.equal(sibSpan.textContent, 'Extra High');
+    assert.equal(valEl.textContent, 'Extra High');
     assert.equal(reactSpaceText.nodeValue, ' ');
     assert.equal(reactSpaceText.isConnected, true);
     assert.equal(reactEffortText.isConnected, true);
@@ -2118,6 +2123,7 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         const { doc, home, storage } = makeQuotaDom();
         let bridgeCalls = 0;
         let pendingResolve = null;
+        let mockBridgeSnap = { connection: 'offline', groups: [] };
         globalThis.document = doc;
         globalThis.localStorage = storage;
         globalThis.window = {
@@ -2127,7 +2133,7 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
               if (pendingResolve === 'HOLD') {
                 return new Promise((resolve) => { pendingResolve = resolve; });
               }
-              return Promise.resolve({ connection: 'offline', groups: [] });
+              return Promise.resolve(mockBridgeSnap);
             },
           },
         };
@@ -2159,7 +2165,8 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         await new Promise((r) => origSetTimeout(r, 15));
         assert.equal(bridgeCalls, 4, 'Quotas tab switch after 20s cooldown may retry');
 
-        // 5c) Refresh button manual cooldown (5s)
+        // 5c) Refresh button manual cooldown (5s) after successful live refresh
+        mockBridgeSnap = { connection: 'live', groups: liveGroups };
         const getRefreshBtn = () => home.querySelector('.ag-cs-quota-refresh');
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
@@ -2167,11 +2174,14 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         fakeNow += 4999;
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
-        assert.equal(bridgeCalls, 5, 'Rapid manual refresh button clicks within 5s must be throttled');
+        assert.equal(bridgeCalls, 5, 'Rapid manual refresh button clicks within 5s after success must be throttled');
         fakeNow += 1;
         getRefreshBtn().click();
         await new Promise((r) => origSetTimeout(r, 15));
         assert.equal(bridgeCalls, 6, 'Manual refresh button after 5s cooldown proceeds');
+
+        mockBridgeSnap = { connection: 'offline', groups: [] };
+        ctl.clearQuota();
 
         // 5d) Direct programmatic refreshLiveTelemetrySnapshot(true) is NOT blocked by 5s UI button cooldown
         await ctl.refreshLiveTelemetrySnapshot(true);
@@ -2312,6 +2322,104 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         daemon._lazyStore.dispose();
       } finally {
         fs.rmSync(tmpDataDir, { recursive: true, force: true });
+      }
+    }
+
+    // 7) Issue #335: Quotas refresh button penetrates 45s live cache, degraded snaps, and failed manual click locks
+    {
+      let fakeNow = 500_000;
+      Date.now = () => fakeNow;
+      try {
+        const { doc, home, storage } = makeQuotaDom();
+        const reqs = [];
+        const makeGroupSnap = (rem, extra = {}) => ({
+          connection: 'live',
+          ...extra,
+          groups: [{
+            id: 'gemini',
+            name: 'Gemini',
+            windows: { '5h': { available: true, remaining: rem, resetAt: future5h } },
+          }],
+        });
+        let nextSnap = makeGroupSnap(0.8);
+        globalThis.document = doc;
+        globalThis.localStorage = storage;
+        globalThis.window = {
+          __agPrismMetricsBridge: {
+            getMetrics: async (req) => {
+              reqs.push(req);
+              if (nextSnap instanceof Error) throw nextSnap;
+              return nextSnap;
+            },
+          },
+        };
+        const ctl = makeCtl();
+        ctl.renderHomePanel(true);
+
+        // 7a) Switch to Quotas tab (80%), then inside 45s cooldown click Refresh -> penetrates 45s and renders 42%
+        home.querySelector('[data-tab="quotas"]').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('80%'), true);
+        fakeNow += 5_500;
+        nextSnap = makeGroupSnap(0.42);
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(reqs.at(-1)?.quotaRefresh, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('42%'), true);
+
+        // 7b) Degraded snapshot sets data-quota-stale="1", clears 45s/5s locks, and allows immediate refresh + tab re-warm
+        fakeNow += 6_000;
+        nextSnap = makeGroupSnap(0.61, { connection: 'degraded', stale: true });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-wrap')?.getAttribute('data-quota-stale'), '1');
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('61%'), true);
+
+        fakeNow += 100;
+        nextSnap = makeGroupSnap(0.77, { connection: 'live', stale: false });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(home.querySelector('.ag-cs-quota-wrap')?.getAttribute('data-quota-stale'), null);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('77%'), true);
+
+        // 7c) Degraded snapshot also allows non-force refresh & tab re-warm without 45s short-circuit
+        fakeNow += 6_000;
+        nextSnap = makeGroupSnap(0.55, { connection: 'degraded', stale: true });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        const beforeWarmCalls = reqs.length;
+        fakeNow += 20_500;
+        nextSnap = makeGroupSnap(0.93, { connection: 'live', stale: false });
+        home.querySelector('[data-tab="overview"]').click();
+        home.querySelector('[data-tab="quotas"]').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.length, beforeWarmCalls + 1);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('93%'), true);
+
+        // 7d) Failed manual click immediately unlocks 5s manual cooldown + penetrates 15s fail cooldown on immediate retry
+        fakeNow += 6_000;
+        nextSnap = { connection: 'offline', groups: [] };
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        const failCount = reqs.length;
+        fakeNow += 100;
+        nextSnap = makeGroupSnap(0.88, { connection: 'live', stale: false });
+        home.querySelector('.ag-cs-quota-refresh').click();
+        await new Promise((r) => origSetTimeout(r, 15));
+        assert.equal(reqs.length, failCount + 1, 'Failed manual refresh must not lock 5s retry');
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(reqs.at(-1)?.quotaRefresh, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('88%'), true);
+
+        // 7e) Programmatic { forceRefresh: true } penetrates 45s live cache even when force=false
+        fakeNow += 1_000;
+        nextSnap = makeGroupSnap(0.67, { connection: 'live', stale: false });
+        await ctl.refreshLiveTelemetrySnapshot(false, { forceRefresh: true });
+        assert.equal(reqs.at(-1)?.force, true);
+        assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('67%'), true);
+      } finally {
+        Date.now = origDateNow;
       }
     }
   } finally {

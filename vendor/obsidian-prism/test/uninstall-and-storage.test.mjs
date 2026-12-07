@@ -15,6 +15,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 
 const installTool = require('../tools/install-plugin.cjs');
+const removeTool = require('../remove.js');
 const settingsPanel = require('../settings-panel.js');
 const i18nLocales = require('../i18n-locales.js');
 const i18nCore = require('../i18n-core.js');
@@ -1065,6 +1066,98 @@ test('remove.js and tools/install-plugin.cjs preserve addons/ on default uninsta
   } finally {
     if (prevAddonsEnv === undefined) delete process.env.AG_PRISM_ADDONS_DIR;
     else process.env.AG_PRISM_ADDONS_DIR = prevAddonsEnv;
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test('purgeData removes all hostConfigDir & sidecar_data/obsidian-prism artifacts with zero residue while sparing protected user directories', async () => {
+  const rootTmp = fs.realpathSync(mkTempDir('prism-purge-zero-residue-'));
+  const geminiRoot = path.join(rootTmp, '.gemini');
+  const hostConfigDir = path.join(geminiRoot, 'config');
+  const targetDir = path.join(hostConfigDir, 'plugins', 'obsidian-prism');
+  const sidecarPluginDir = path.join(geminiRoot, 'antigravity', 'sidecar_data', 'obsidian-prism');
+  const protectedDirs = [
+    path.join(geminiRoot, 'antigravity', 'conversations_archive'),
+    path.join(geminiRoot, 'antigravity', 'Antigravity-Spark'),
+    path.join(geminiRoot, 'antigravity', 'prism-knowledge-space'),
+  ];
+
+  const seedTree = () => {
+    fs.mkdirSync(targetDir, { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, 'dlc', 'pack-1'), { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, 'we-scene-props'), { recursive: true });
+    fs.mkdirSync(path.join(sidecarPluginDir, '.bundle-cache'), { recursive: true });
+    for (const f of [
+      'llm-profiles.json',
+      'project-partitions.json',
+      'obsidian-prism-proxy.json',
+      'obsidian-prism-network-proxy.json',
+      'obsidian-prism-we-props.json',
+    ]) {
+      fs.writeFileSync(path.join(hostConfigDir, f), '{}', 'utf8');
+    }
+    for (const rel of [
+      'obsidian-prism-wallpaper.json',
+      'obsidian-prism-we-props.json',
+      '.bundle-cache.json',
+      'custom-cache.json',
+      path.join('dlc', 'pack-1', 'manifest.json'),
+      path.join('we-scene-props', 'prop.json'),
+      path.join('.bundle-cache', 'ch1.json'),
+    ]) {
+      fs.writeFileSync(path.join(sidecarPluginDir, rel), '{}', 'utf8');
+    }
+    for (const pd of protectedDirs) {
+      fs.mkdirSync(pd, { recursive: true });
+      fs.writeFileSync(path.join(pd, 'keep.txt'), 'protected', 'utf8');
+    }
+  };
+
+  try {
+    seedTree();
+    const res = await installTool.uninstallPlugin({
+      targetDir,
+      hostConfigDir,
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: true,
+    });
+    assert.equal(res.ok, true);
+    for (const f of [
+      'llm-profiles.json',
+      'project-partitions.json',
+      'obsidian-prism-proxy.json',
+      'obsidian-prism-network-proxy.json',
+      'obsidian-prism-we-props.json',
+    ]) {
+      assert.equal(fs.existsSync(path.join(hostConfigDir, f)), false, `hostConfigDir/${f} must be purged`);
+    }
+    for (const rel of [
+      'obsidian-prism-wallpaper.json',
+      'obsidian-prism-we-props.json',
+      '.bundle-cache.json',
+      'custom-cache.json',
+      'dlc',
+      'we-scene-props',
+      '.bundle-cache',
+    ]) {
+      assert.equal(fs.existsSync(path.join(sidecarPluginDir, rel)), false, `sidecar_data/obsidian-prism/${rel} must be purged`);
+    }
+    for (const pd of protectedDirs) {
+      assert.equal(fs.readFileSync(path.join(pd, 'keep.txt'), 'utf8'), 'protected');
+    }
+
+    seedTree();
+    removeTool.purgeUserPluginData({ hostConfigDir });
+    assert.equal(fs.existsSync(path.join(hostConfigDir, 'llm-profiles.json')), false);
+    assert.equal(fs.existsSync(path.join(hostConfigDir, 'obsidian-prism-network-proxy.json')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, 'obsidian-prism-wallpaper.json')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, 'dlc')), false);
+    assert.equal(fs.existsSync(path.join(sidecarPluginDir, '.bundle-cache')), false);
+    for (const pd of protectedDirs) {
+      assert.equal(fs.readFileSync(path.join(pd, 'keep.txt'), 'utf8'), 'protected');
+    }
+  } finally {
     fs.rmSync(rootTmp, { recursive: true, force: true });
   }
 });

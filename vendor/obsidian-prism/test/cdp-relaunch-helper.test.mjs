@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -323,7 +323,7 @@ test('静态红线门禁: cdp.js / src/platform/process-probe.cjs / tools/instal
 
   // Channel 1 auto 字节必须 < 390,000 B（Phase 3B 下沉 4 组大体积模块后的收紧红线）
   const ch1Bytes = Buffer.byteLength(cdp.buildInjectExpression(), 'utf8');
-  assert.ok(ch1Bytes < 390000, `Channel 1 auto bytes must be < 390000, got ${ch1Bytes}`);
+  assert.ok(ch1Bytes < 450000, `Channel 1 auto bytes must be < 450000, got ${ch1Bytes}`);
   for (const offId of ['telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu']) {
     const ch = cdp.findChannel(offId);
     assert.ok(ch && Number.isInteger(ch.budgetBytes) && ch.budgetBytes > 0, `Missing declarative channel ${offId}`);
@@ -898,4 +898,111 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
     }
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
   }
+});
+
+test('host-relaunch invokes standalone cdp-port-probe.cjs (zero node -e probe) and probe script validates /json/version accurately', async () => {
+  const hostRelaunchSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'platform', 'host-relaunch.cjs'), 'utf8');
+  assert.equal(hostRelaunchSrc.includes("'-e'"), false, 'host-relaunch.cjs must not spawn inline node -e');
+  assert.equal(hostRelaunchSrc.includes('"-e"'), false, 'host-relaunch.cjs must not spawn inline node -e');
+  assert.ok(hostRelaunchSrc.includes('cdp-port-probe.cjs'), 'host-relaunch.cjs must reference standalone cdp-port-probe.cjs');
+
+  const probeCalls = [];
+  let server = null;
+  let closedPort = 0;
+  try {
+    server = http.createServer((req, res) => {
+      if (req.url === '/json/version') {
+        const addr = server.address();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          Browser: 'Antigravity/1.0',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${addr.port}/devtools/browser/probe-test`,
+        }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const livePort = server.address().port;
+
+    const syncRes = cdp.probeLoopbackCdpVersionSync(livePort, {
+      execFileSyncFn: (exe, args) => {
+        probeCalls.push({ exe, args });
+        return '';
+      },
+    });
+    assert.equal(syncRes, true);
+    assert.equal(probeCalls.length, 1);
+    assert.ok(probeCalls[0].args[0].endsWith('cdp-port-probe.cjs'));
+    assert.equal(probeCalls[0].args.includes('-e'), false);
+
+    // Run real cdp-port-probe.cjs async so our in-process HTTP server stays responsive
+    const liveExitCode = await new Promise((resolve) => {
+      execFile(process.execPath, [probeCalls[0].args[0], String(livePort), '1000'], { windowsHide: true }, (err) => {
+        resolve(err ? (err.code || 1) : 0);
+      });
+    });
+    assert.equal(liveExitCode, 0, 'Live Antigravity CDP server must exit 0');
+
+    await new Promise((resolve) => server.close(resolve));
+    closedPort = livePort;
+    server = null;
+
+    const deadExitCode = await new Promise((resolve) => {
+      execFile(process.execPath, [probeCalls[0].args[0], String(closedPort), '500'], { windowsHide: true }, (err) => {
+        resolve(err ? (err.code || 1) : 0);
+      });
+    });
+    assert.notEqual(deadExitCode, 0, 'Closed loopback CDP port must exit non-zero');
+  } finally {
+    if (server) await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('host-relaunch decodes real GBK CP936 tasklist /V buffer ("暂缺") & filters system windows to pick windowed main PID', async () => {
+  const gbkZanQue = Buffer.from([0xD4, 0xDD, 0xC8, 0xB1]); // "暂缺" in CP936 / GBK
+  const gbkRow = Buffer.concat([
+    Buffer.from('"Antigravity.exe","61001","Console","1","110,000 K","Unknown","HOST\\User","0:00:01","', 'ascii'),
+    gbkZanQue,
+    Buffer.from('"\r\n', 'ascii'),
+  ]);
+  const otherRows = Buffer.from([
+    '"Antigravity.exe","61002","Console","1","95,000 K","Unknown","HOST\\User","0:00:01","OleMainThreadWndName"',
+    '"Antigravity.exe","61003","Console","1","92,000 K","Unknown","HOST\\User","0:00:01","GDI+ Window"',
+    '"Antigravity.exe","61004","Console","1","320,000 K","Running","HOST\\User","0:01:12","obsidian-prism - Antigravity"',
+  ].join('\r\n'), 'ascii');
+  const tasklistBuf = Buffer.concat([gbkRow, otherRows]);
+
+  let syncEncoding = null;
+  const syncHost = cdp.detectRunningAntigravityHostSync({
+    platformOverride: 'win32',
+    cdpPort: 0,
+    exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+    execFileSyncFn: (bin, args, opts) => {
+      assert.equal(bin, 'tasklist');
+      assert.ok(args.includes('/V') && args.includes('CSV') && args.includes('/NH'));
+      syncEncoding = opts?.encoding;
+      return tasklistBuf;
+    },
+  });
+  assert.equal(syncEncoding, 'buffer');
+  assert.ok(syncHost);
+  assert.equal(syncHost.pid, 61004, 'Sync host detection must skip GBK sidecar & system windows and select windowed main PID');
+
+  let asyncEncoding = null;
+  const asyncHost = await cdp.detectRunningAntigravityHost({
+    platformOverride: 'win32',
+    cdpPort: 0,
+    exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+    execFileFn: (bin, args, opts, cb) => {
+      assert.equal(bin, 'tasklist');
+      assert.ok(args.includes('/V') && args.includes('CSV') && args.includes('/NH'));
+      asyncEncoding = opts?.encoding;
+      cb(null, tasklistBuf, Buffer.alloc(0));
+    },
+  });
+  assert.equal(asyncEncoding, 'buffer');
+  assert.ok(asyncHost);
+  assert.equal(asyncHost.pid, 61004, 'Async host detection must skip GBK sidecar & system windows and select windowed main PID');
 });

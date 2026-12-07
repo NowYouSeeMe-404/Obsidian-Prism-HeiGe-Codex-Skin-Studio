@@ -731,6 +731,8 @@ test('scripts/build-linux.mjs builds valid zero-dependency portable tar.gz in tm
       'native-plugin/tools/install-plugin.cjs',
       'native-plugin/sidecars/daemon/main.mjs',
       'native-plugin/sidecars/daemon/conversation-archive.mjs',
+      'native-plugin/sidecars/daemon/archive-workbench-i18n.mjs',
+      'native-plugin/sidecars/daemon/archive-host-control.mjs',
       'native-plugin/assets/logo.svg',
       'assets/obsidian-prism-256.png',
     ]) {

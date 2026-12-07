@@ -1,104 +1,53 @@
-# AGENTS.md — Obsidian Prism 实战开发合同与防腐化红线
+# AGENTS.md — Obsidian Prism 实战开发合同（精简高信噪比版）
 
-> **定位 / Role**
-> 本文件是所有 AI 代理（Antigravity 主脑 / Swarm Workers / Claude Code / Codex / Cursor）在 **Obsidian Prism（黑曜棱镜）** 仓库执行开发、修复、优化与审查时必须遵守的**现行实战合同**。
+> **定位**：所有 AI 代理在 Obsidian Prism 仓库执行开发、瘦身与审查的实战不变量。凡已由 `npm run test:gates`（28/28）自动机检的规则（零外部依赖、DAG 分层、`.cjs`/`.mjs` 边界、模块行数、24 条通道预算、四防安全、9 语种零汉字泄漏、命名与编码卫生）**不在此重复抄写**——交卷必跑绿即可，严禁篡改门禁。
 >
-> - 最高架构宪法与工程铁律：[`.github/ARCHITECTURE.md`](./.github/ARCHITECTURE.md)
-> - 不可回退架构决策卡（ADR）：[`docs/adr/README.md`](./docs/adr/README.md)
-> - 路线图、Non-Goals 与 `Ch18+` 通道预约表：[`docs/ROADMAP.md`](./docs/ROADMAP.md)
+> - 架构宪法：[`.github/ARCHITECTURE.md`](./.github/ARCHITECTURE.md) ｜ 架构决策卡（ADR）：[`docs/adr/README.md`](./docs/adr/README.md) ｜ 路线图：[`docs/ROADMAP.md`](./docs/ROADMAP.md)
 
 ---
 
-## 一、四态真交付铁律（严禁虚报「已完成」）
+## 一、产品身份卡与架构反胶水尺子（审改代码前必读）
 
-**任何改动必须严格区分以下 4 个阶段，未走完全部必要阶段严禁向维护者汇报「已完成」**：
+- **产品定位与运行模型**：面向单个用户的本地 Antigravity 桌面客户端 UI/体验增强插件（主旨：体验对标 Codex / Claude Desktop 的更好 Antigravity + 补齐官方短板），运行于单机浏览器与本地 Node 守护进程，**无公网多租户高并发后端**。
+- **审查只盯真要命处**：别把宿主搞白屏/崩溃、别写死随机混淆类名、别漏清理监听器/定时器造成泄漏、绝不碰用户受保护配置、守住 300Hz 丝滑与模块按需隔离（关闭态 `0 B`）。**明确不审（禁大厂后端脑补）**：禁止为单机局部逻辑建议工厂/DI 容器/多余抽象层、分布式锁或顺手重构旁边无关老代码。
 
-1. **已进仓**：代码已合入唯一集成仓，跑通 `npm run test:gates`（28/28）与全量单元测试（`0 fail`）；
-2. **已热同步实机**：通过 [`src/platform/install-manifest.cjs`](./src/platform/install-manifest.cjs) 或全量扫描实现实机目录 **0-DIFF 同步**（严禁手写易漏白名单、严禁留死文件、100% 校验受保护用户配置与壁纸 SHA-256 未变），清空 `.bundle-cache` 并仅重启 `.daemon.pid`；
-3. **原生二进制已重编**：凡改动 `installer/` 下 C# / Swift 源码（Watcher / Installer），必须重新编译并替换实机可执行文件后才算生效，否则一律标注「**实机仍失效（旧二进制）**」；
-4. **实机真验通过**：在真实 Antigravity 窗口通过 CDP DOM/CSSOM 读取与肉眼/2x 截图核验效果（`profile-live-perf.mjs` 为 `HEALTHY` 且 `probe-host-compat.mjs --live` `brokenCritical=0`）。
-
-> **阶段备份与边界**：每轮大合入后必查 `RMvdesi/obsidian-prism-dev` 备份落差并主动呈报（只从集成仓推 `HEAD:refs/heads/main`，不碰本地 `obsidian-prism-dev` 未提交草稿）；一切公开云端写操作（push / tag / Release / 评论 / 关单）必须获维护者明示批准。
-
----
-
-## 二、300Hz 体验与视觉质感红线（禁绝 C 类负优化）
-
-**性能优化只做真减负（A 类：编译期扁平化、按需通道、OffscreenCanvas Worker、WebGL Shader 去开销、DOM 读写分离、热路径剪枝），严禁通过砍画质和破坏交互来凑跑分**：
-
-1. **禁止低帧 `steps()` 破坏 GPU 合成动画**：加载环、思考火花、推理滑块扫光、侧栏呼吸球、骨架屏等 `transform`/`opacity` 合成动画在默认档（`balanced`/`quality`）一律保持丝滑 `linear`/`ease-in-out`，绝不允许砍成 6–15fps 跳格；
-2. **禁止默认档砍核心浮层毛玻璃及滚动闪屏**：Overview / Drawer / Toast / SideQuestion / Fastpick / SlashMenu / PeekSurface 默认档保留质感毛玻璃（仅 `performance` 省电档或 `motion="off"` 关闭），禁止借 `data-ag-perf-busy` / `stream-active` 在滚动或流式时反复开关 `backdrop-filter` 造成剧烈闪屏；
-3. **禁止默认档切窗 `win-blur` 冻死宿主运行指示器**：双屏或切窗看后台 Agent 执行时，宿主加载环、流光与运行态指示器必须保持鲜活（仅 `performance` 省电档与门禁要求休眠的自研 Canvas 在失焦时休眠）；
-4. **禁止粗暴使用破坏布局的 `content-visibility: auto`**：不得对对话消息或代码块直接套用隐含 `contain: paint` 且估算高度失真的 `content-visibility: auto`，避免破坏代码块 `position: sticky` 吸顶或引发长对话滚动跳动。
+1. **外边界严防死守 × 内部核心直接删胶水**：
+   - **L1 外部不可信边界**（用户配置/文件读写、HTTP/IPC 入参、第三方响应、宿主 DOM、权限校验）：只在此处一次性清洗收窄数据并严格 **Fail-Closed**；失败须显式报错或标明降级状态，**严禁静默吞错返回 `[]` / `""` 假装成功**；
+   - **L2 已清洗内部核心**：直接删除重复判空、无意义默认值与宽泛 `try/catch` 吞错块；核心不变量被破坏时 **Fail-Loud** 向上冒泡给边界接管，绝不带着脏状态苟活。
+2. **本质复杂写显式状态机 × 松散模型直接换模型消灭状态**：
+   - 问题域固有复杂（如守护进程连接周期、多步异步取消、协议流转）堂堂正正写清晰的显式状态机（参考 [`src/daemon/session-fsm.mjs`](./src/daemon/session-fsm.mjs)），绝不退回草台裸写；
+   - 若并发撕裂或满屏空值判断源于一开始选了过于复杂的缓存/防抖/松散布尔模型，**直接换更简模型消灭非法状态**，严禁靠叠多层锁、屏障与胶水分支硬兜。
+3. **外部 AI 审查（Codex 等）三元过滤铁律**：
+   - 严禁条件反射照单全收审查意见；每条意见必须先分类裁决：
+     - **A 类（真外边界洞 / 真数据损坏路径）** → 必改（优先收窄入口或厘清所有权）；
+     - **B 类（原设计松散诱发的真隐患）** → 换简单模型根治，不打补丁叠锁；
+     - **C 类（上下文盲区误报 / 假想并发表演）** → **坚决拒改（Reject）**，最多补 1 行契约注释，绝不向核心代码灌入无用胶水。
 
 ---
 
-## 三、变更黄金路径（Golden Paths）
+## 二、四态真交付与 300Hz 体验红线
 
-### ① 新增功能、按需通道与配置契约
-- **PR/PM 双闸门与 `Ch18+` 先领号**：改动 `> 3` 个文件的新功能或新增 `Ch18+` 按需通道动工前必须先提交 Issue / RFC 对齐 [`docs/ROADMAP.md`](./docs/ROADMAP.md)（遵循 Non-Goals 边界并预约通道槽位）；所有 PR 均须过「**第一闸门（产品必要性 / 长期维护税 / 按需隔离度 / 视觉克制）** + **第二闸门（代码、安全与 300Hz 体验红线）**」双闸门审查。
-- **唯一通道注册与 Wave P3 性能约束**：仅在 [`src/channels/registry.cjs`](./src/channels/registry.cjs) 注册新通道（当前已登记 **17 条按需通道 `Ch2–Ch17`**，配齐 `configKeys`、`files`、`budgetBytes`、`shouldEnable()`、`build()` 及 [`src/channels/channel-teardowns.cjs`](./src/channels/channel-teardowns.cjs) 清理函数）；开关 `off` 时必须 **0 编译、0 注入、0 常驻内存**；严禁把非首屏重模块硬塞进 Channel 1（[`ui-runtime.js`](./ui-runtime.js)，W6 棘轮 `<= 389,200 B`，当前实测 `378,896 B`）。同时严守 Wave P3 防性能回退红线（编译期展开顶层 `:is()` 保持零运行时通用规则、禁止全页 `characterData` 广播、禁止鼠标/指针热路径触发同步布局回流）。
-- **配置单源同步**：在 [`src/config/schema.cjs`](./src/config/schema.cjs) 声明键、默认值与校验器，同步更新 [`config.example.json`](./config.example.json)，并检查原生端 [`installer/common/CdpClient.cs`](./installer/common/CdpClient.cs) 与 [`installer/macos/Common/CdpClient.swift`](./installer/macos/Common/CdpClient.swift) 配置同步状态，防止漂移扩大。
-- **9 语种一等公民**：完整覆盖 `zh-CN` / `zh-TW` / `en` / `ja` / `ko` / `es` / `fr` / `de` / `tr`（非 CJK 语种 **0 汉字**，严禁新增 `yue` 独立词典或语言选项，严禁出现禁用项目外游戏术语）。
-
-### ② 宿主兼容性修复
-- 改动前先跑 `node scripts/probe-host-compat.mjs --live`（或 `--snapshot`）定位真实 DOM 锚点，**禁止凭猜想写选择器**；
-- 跨模块宿主 UI 选择器优先收口至 [`src/compat/host-selectors.cjs`](./src/compat/host-selectors.cjs) 并在调用点标注 `@host-compat`，防止多处散落硬编码造成改一漏三。
-
-### ③ 原子落盘与热同步
-- 安装、升级与热同步遵循 [`src/platform/install-manifest.cjs`](./src/platform/install-manifest.cjs) 原子事务规范，严禁裸写直覆或误删用户受保护资产（`config.json`、`obsidian-prism-*.json`、`custom.css`、`vendor/wallpaper/*` 媒体、`backups/`）。
-
-### ④ 模块纪律与四防安全红线
-- **扩展名纪律**：`src/{utils,config,cdp,compat,compiler,channels,platform}/` 统一 `.cjs`；`src/daemon/` 与 `src/security/` 统一 `.mjs`；严禁 `.cjs` 同步 `require('*.mjs')`（守住 Node 22.0–22.11 兼容）；0 循环依赖、0 原型混入、采用显式组合与 [`session-fsm.mjs`](./src/daemon/session-fsm.mjs) 显式状态机。
-- **四防安全红线**：0 运行期 npm 依赖、0 `innerHTML`、0 `:has(`、100% ASCII CSS、0 隐藏 PowerShell/WMI/`Add-Type`/`WScript.Shell`/大段 `node -e`、CDP 严格白名单（`Page.*`/`Runtime.*`/`Target.*`/`Browser.close`）、严禁触碰 `app.asar` 与宿主 `.db`、本地 HTTP 严格绑定 `127.0.0.1`。
-
-### ⑤ 版本真相源
-- 唯一版本真相源为 [`package.json`](./package.json) 的 `version` 字段；升版统一用 `node scripts/bump-version.mjs <ver>` 并跑 `npm run version:check`。
+- **四态严禁虚报**：严格区分 ① 进仓（`test:gates` + 定向/全量单测绿）② 经 [`src/platform/install-manifest.cjs`](./src/platform/install-manifest.cjs) 0-DIFF 热同步实机（绝不动用户 `config.json` / 壁纸等受保护资产，清 `.bundle-cache` 并仅重启 `.daemon.pid`）③ 改动 `installer/` C#/Swift 后重编替换实机二进制 ④ 实机 CDP（`probe-host-compat.mjs --live` `brokenCritical=0`、`profile-live-perf.mjs` `HEALTHY`）与肉眼双图验收。
+- **浮层/弹窗改宽铁律**：先用实机 CDP 查至最外层带边框可视外壳（禁只锁内层像素宽），实测全子元素 `0px` 穿框且切态 `outerWidthDelta === 0`，审图必看全屏 + 外扩 60px 局部特写双图。
+- **禁 C 类负优化**：默认档（`balanced`/`quality`）严禁砍流畅 GPU 合成动画为低帧 `steps()`、严禁砍核心浮层毛玻璃或在滚动/流式时反复开关 `backdrop-filter` 闪屏、严禁切窗 `win-blur` 冻死宿主运行指示器、严禁对消息/代码块套用破坏 `sticky` 的 `content-visibility: auto`。
 
 ---
 
-## 四、门禁不可篡改锁（Immutable Gates Lock）
+## 三、黄金路径与门禁锁
 
-> **HARD LOCK**：严禁在任何开发、修补或重构中擅自放宽 `test/gates/*` 字节/行数阈值、删除安全/架构断言、降低棘轮上限或往 `LEGACY_*` / `ALLOWED_*` 白名单塞新条目。确遇不可绕过的平台例外时，**必须先停手呈报原因与替代方案，待人类维护者明示批准并在 [`docs/adr/`](./docs/adr/README.md) 补 ADR 决策卡后方可调整**。
-
----
-
-## 五、写/审分离 6 项交卷核验表
-
-编写与审查代理交卷前必须逐项核对（任一失败即退回）：
-
-- [ ] **1. 分层与边界**：0 外部依赖、`src/` 单向无环、`.cjs`/`.mjs` 不混用、新建模块 `<= 800` 行 / `<= 40 KB`；
-- [ ] **2. 通道与预算**：`Ch1` 全 9 语（+`auto`）`< 390,000 B`（W6 棘轮 `<= 389,200 B`，当前实测 `378,896 B`）、`configRefresh < 4,096 B`、当前 **17 条按需通道（`Ch2–Ch17`）** 各通道不破预算、开关 `off` 为 `0 B`；
-- [ ] **3. 体验与 Wave P3 红线**：无默认档低帧 `steps()`、无默认砍核心毛玻璃/滚轮闪屏、无切窗冻死宿主运行圈、无破 `sticky` 的 `content-visibility: auto`；严守 Wave P3 防回退约束（编译期展开顶层 `:is()` 零通用规则、禁止全页 `characterData` 广播、禁止鼠标热路径同步回流）；
-- [ ] **4. 契约与 9 语种**：`schema.cjs` 与 `config.example.json` 100% 对齐、9 语种齐全且非 CJK 0 汉字、0 `yue` 独立词典；
-- [ ] **5. 安全与原子落盘**：0 `innerHTML`、0 `:has(`、0 新增 AV 红线、保护全部用户配置与壁纸资产；
-- [ ] **6. 测试与卫生**：**按模块域命名测试（严禁新增 `v10x-*` / `w5-*` / `w6-*` / `issueXX-*`）**、UTF-8 无 BOM + LF、Markdown 相对链接全部有效。
+- **新增按需通道**：`>3` 文件新功能先对齐 [`docs/ROADMAP.md`](./docs/ROADMAP.md) 领号；唯一在 [`src/channels/registry.cjs`](./src/channels/registry.cjs) 注册、[`src/config/schema.cjs`](./src/config/schema.cjs) 与 [`config.example.json`](./config.example.json) 单源同步，确保开关 `off = 0 B` 且不往 Ch1 塞非首屏大模块（反混淆禁缩单字母变量凑预算，见 [`ADR-008`](./docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md)）。
+- **宿主兼容**：改选择器前先跑 `node scripts/probe-host-compat.mjs --live` 取真锚点，跨模块收口至 [`src/compat/host-selectors.cjs`](./src/compat/host-selectors.cjs)。
+- **升版与边界**：统一走 `node scripts/bump-version.mjs <ver>`；私有备份仓可自动推 `HEAD:refs/heads/main`（禁碰本地 `obsidian-prism-dev` 未提交草稿），一切公开仓云端写操作须获维护者明示批准。
+- **门禁不可篡改锁**：严禁擅自放宽 `test/gates/*` 阈值、删除断言或往豁免白名单塞新条目；确需例外须先停手获批并补 ADR。
 
 ---
 
-## 六、中大版本发版前必做「五防大审 + 带图总验收」（小改不做）
-
-1. **独立并发只读五防大审**（严禁主脑下场读大源码，全权交由独立只读 Swarm 子代理分片审查）：
-   - **防屎山 / 防腐化 / 保项目健康**：查 DAG、膨胀棘轮、死代码、配置多端漂移、半拉子过渡壳；
-   - **防风控 / 杀软 / 宿主合规**：查 CDP 白名单、0 `app.asar`/宿主 `.db` 触碰、0 AV 敏感脚本链、PE 元数据；
-   - **防隐私泄露 / 安全漏洞**：查 0 `innerHTML`、127.0.0.1 回环 + Host/Origin 防护、SSRF、日志 `0o600` 与用户名路径脱敏；
-   - **防性能劣化 / 保真优化**：查实机 `profile-live-perf.mjs`、零 C 类负优化回归、0 泄漏与后台休眠。
-2. **清单真完独立清算**：同步派 1 名独立只读清算子代理对照待办总账逐条复核“清单真的 100% 完成了吗？”（核代码、核实机 0-DIFF、核原生二进制时间戳、核实机 DOM/画面实证），绝不靠主脑自查打勾。
-3. **发现即修 + 复审闭环**：凡检出 P0/P1 或任一清单缺口，立即派独立施工子代理修复并复审过关。
-4. **带实机验收截图的总验收 MD**：在实机热同步并替换最新原生二进制后，抓取实机验收截图（存入 Artifact 目录并嵌入），生成完整总验收 `.md` 报告随发版审批包一并呈报。
-
----
-
-## 七、必跑验证命令与索引
+## 四、验证命令与索引
 
 ```bash
-npm run test:gates
-npm run version:check
-node scripts/run-tests.mjs --all
+npm run test:gates                 # 内环必跑（3秒机械宪法/安全/预算/i18n/卫生门禁）
+npm run version:check              # 版本多端一致校验
+node scripts/run-tests.mjs --all   # 大合入 / 发版外环全量回归
 ```
 
-- 最高架构宪法：[`.github/ARCHITECTURE.md`](./.github/ARCHITECTURE.md)
-- 路线图、Non-Goals 与 `Ch18+` 通道预约表：[`docs/ROADMAP.md`](./docs/ROADMAP.md)
-- 架构决策记录（ADR）：[`docs/adr/README.md`](./docs/adr/README.md)
-- 代码签名与发布合规：[`docs/CODE_SIGNING_POLICY.md`](./docs/CODE_SIGNING_POLICY.md)
-- 贡献指南与测试规范：[`.github/CONTRIBUTING.md`](./.github/CONTRIBUTING.md)
+- 贡献指南：[`.github/CONTRIBUTING.md`](./.github/CONTRIBUTING.md) ｜ 签名与合规：[`docs/CODE_SIGNING_POLICY.md`](./docs/CODE_SIGNING_POLICY.md)

@@ -654,3 +654,98 @@ test('inline-diff merged chip avoids negative horizontal margin self-clamping an
     'Merged diff chip file pill must zero inherited 1px entity-pill border width alongside transparent border-color'
   );
 });
+
+test('inline-diff file chip reserves 4px right padding and border-box to prevent 125% DPI last-glyph clipping', () => {
+  const css = inlineDiff.INLINE_DIFF_CSS;
+  assert.equal(/:has\(/.test(css), false, 'INLINE_DIFF_CSS must keep 0 :has()');
+  assert.equal(/[^\x00-\x7f]/.test(css), false, 'INLINE_DIFF_CSS must stay 100% pure ASCII');
+  const chipLine = css.split('\n').find((l) => l.includes('[data-ag-diff-chip="1"]{')) || '';
+  assert.ok(chipLine, 'INLINE_DIFF_CSS must define [data-ag-diff-chip="1"]');
+  const fileRuleMatch = chipLine.match(
+    /\[data-ag-diff-chip-file="1"\],& \[data-ag-diff-chip-file="1"\] :is\(\[data-testid="entity-pill"\],\.inline-pill\)\{([^}]+)\}/
+  );
+  assert.ok(fileRuleMatch, 'INLINE_DIFF_CSS must define shared [data-ag-diff-chip-file="1"] and inner pill rule');
+  const fileRuleBody = fileRuleMatch[1];
+  assert.ok(
+    fileRuleBody.includes('padding:0 4px 0 0 !important;'),
+    '[data-ag-diff-chip-file="1"] must reserve padding:0 4px 0 0 !important; against 125% DPI last-glyph clipping'
+  );
+  assert.ok(
+    fileRuleBody.includes('box-sizing:border-box;'),
+    '[data-ag-diff-chip-file="1"] must enforce box-sizing:border-box so right padding never overflows max-width:100%'
+  );
+  assert.ok(
+    chipLine.includes('[data-ag-diff-chip="1"]{display:inline-flex !important;align-items:center !important;box-sizing:border-box;'),
+    'Merged [data-ag-diff-chip="1"] container must also enforce box-sizing:border-box'
+  );
+  assert.ok(
+    chipLine.includes('&>:is(span,a,div),& :is([data-testid="entity-pill"],.inline-pill)>:is(span,a,div){box-sizing:border-box;padding-right:2px;}'),
+    'Inner text wrapper inside [data-ag-diff-chip-file="1"] must reserve border-box right breathing room against subpixel clipping'
+  );
+});
+
+test('Inline Diff Ch6 binary toggle: 0 B when off, liveCfg skip guard, configRefresh teardown, and C#/Swift parity', () => {
+  // 1) shouldEnableInlineDiff & 0 B compilation when disabled
+  assert.equal(cdp.DEFAULT_CONFIG.inlineDiff, 'on');
+  assert.equal(cdp.shouldEnableInlineDiff(cdp.DEFAULT_CONFIG), true);
+  assert.equal(cdp.shouldEnableInlineDiff({ inlineDiff: 'on' }), true);
+  assert.equal(cdp.shouldEnableInlineDiff({ inlineDiff: true }), true);
+  assert.equal(cdp.shouldEnableInlineDiff({ inlineDiff: 'off' }), false);
+  assert.equal(cdp.shouldEnableInlineDiff({ inlineDiff: false }), false);
+  assert.equal(cdp.buildInlineDiffInjectExpression({ ...cdp.DEFAULT_CONFIG, inlineDiff: 'off' }, { noDiskCache: true }), '');
+  assert.equal(cdp.buildInlineDiffInjectExpression({ ...cdp.DEFAULT_CONFIG, inlineDiff: false }, { noDiskCache: true }), '');
+
+  const ch6 = cdp.findChannel('inlineDiff');
+  assert.ok(ch6 && ch6.configKeys.includes('inlineDiff'));
+  assert.equal(ch6.cfgSig({ inlineDiff: 'on' }), 'on');
+  assert.equal(ch6.cfgSig({ inlineDiff: 'off' }), 'off');
+  assert.equal(ch6.cfgSig({ inlineDiff: false }), 'off');
+
+  // 2) liveCfg.inlineDiff === 'off' inside compiled Ch6 expression triggers cleanup & skippedByLiveCfg
+  const vm = require('vm');
+  const ch6Expr = cdp.buildInlineDiffInjectExpression({ ...cdp.DEFAULT_CONFIG, inlineDiff: 'on' }, { noDiskCache: true });
+  assert.ok(ch6Expr.length > 1000);
+  const { win, doc } = createInlineDiffTestDom('en');
+  let destroyed = 0;
+  win.__agPrism = { getState: () => ({ cfg: { inlineDiff: 'off' } }) };
+  win.__agPrismInlineDiff = { destroy() { destroyed += 1; } };
+  win.location = { href: 'vscode-file://vscode-app/workbench.html' };
+  const skipRes = vm.runInNewContext(ch6Expr, { ...win, window: win, globalThis: win, self: win, top: win, document: doc });
+  assert.equal(skipRes?.ok, true);
+  assert.equal(skipRes?.status, 'off');
+  assert.equal(skipRes?.skippedByLiveCfg, true);
+  assert.equal(destroyed, 1);
+  assert.equal(win.__agPrismInlineDiff, undefined);
+
+  // 3) configRefresh destroys __agPrismInlineDiff when inlineDiff='off' and syncs when 'on'
+  const ch1Hash = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG).match(/"codeHash":"([^"]+)"/)?.[1] || '';
+  const runRefresh = (nextInlineDiff) => {
+    const calls = [];
+    const env = {
+      document: { documentElement: { setAttribute() {}, removeAttribute() {} }, querySelectorAll: () => [] },
+      __agPrism: {
+        version: cdp.PLUGIN_VERSION,
+        codeHash: ch1Hash,
+        refreshConfig() { return true; },
+        getState: () => ({ cfg: { ...cdp.DEFAULT_CONFIG, inlineDiff: nextInlineDiff } }),
+      },
+      __agPrismInlineDiff: {
+        sync() { calls.push('sync'); },
+        destroy() { calls.push('destroy'); },
+      },
+    };
+    env.window = env;
+    env.globalThis = env;
+    const expr = cdp.buildConfigRefreshExpression({ inlineDiff: nextInlineDiff });
+    vm.runInNewContext(expr, env);
+    return calls;
+  };
+  assert.deepEqual(runRefresh('off'), ['destroy']);
+  assert.deepEqual(runRefresh('on'), ['sync']);
+
+  // 4) C# and Swift installer parity
+  const csSrc = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const swiftSrc = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  assert.ok(csSrc.includes('ShouldEnableInlineDiff') && csSrc.includes('if (!ShouldEnableInlineDiff(cfg)) return "";'));
+  assert.ok(swiftSrc.includes('shouldEnableInlineDiff') && swiftSrc.includes('if !shouldEnableInlineDiff(cfg) { return "" }'));
+});

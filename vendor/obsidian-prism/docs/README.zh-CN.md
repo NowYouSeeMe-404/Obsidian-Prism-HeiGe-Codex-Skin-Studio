@@ -14,18 +14,17 @@
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.0.9--beta.2-0f172a?style=flat-square" alt="Version 1.0.9-beta.2" />
+  <img src="https://img.shields.io/badge/Version-1.0.9--beta.9-0f172a?style=flat-square" alt="Version 1.0.9-beta.9" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
   <a href="../NOTICE"><img src="https://img.shields.io/badge/Attribution-Required%20(NOTICE)-8b5cf6?style=flat-square" alt="Attribution Required" /></a>
 </p>
-<p><sub>🟡 <strong>v1.0.8 正式版收口稳定期</strong> — 当前仅接收 Bug 修复、宿主兼容与 A 类零降质性能减负；新功能统一排入 <code>v1.0.9-beta.1</code> · <a href="./ROADMAP.md">路线图与通道预约</a> · <a href="./host-compat/matrix.md">宿主版本兼容矩阵</a></sub></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/screenshots/hero-light.webp" />
-  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.0.9-beta.2 界面演示" />
+  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.0.9-beta.9 界面演示" />
 </picture>
 
 <sub>以上画面由离线渲染舞台直接运行本仓库前端源码逐帧录制，示例工作区与对话内容均为虚构。</sub>
@@ -95,7 +94,7 @@
 
 ### 5. 更多能力
 
-- **外观设置中心（设置 → 外观）**：双栏光学布局、**9 种界面语言**（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr`）、面板 `PRISM_SETTINGS_SCHEMA` **47 项**核心设置（底层 `CONFIG_SCHEMA` 共 **56 项**配置契约键，`DEFAULT_CONFIG` 默认键 **54 项**，覆盖侧栏导航折叠 `sidebarNavFold`、滚底动效 `scrollBottomMotion`、首页底部光晕独立开关 `homeGlow`、2D/3D 周期表切换 `periodicModelPicker`、项目分区 `projectPartitions` 与「正式版 / Beta 尝鲜版」双更新通道）、三档场景预设、脱敏配置备份恢复与面板内一键更新。
+- **外观设置中心（设置 → 外观）**：双栏布局，支持 **9 种界面语言**（`en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr`）、主题配色与字体调节、场景预设、更新通道切换（正式版 / Beta）、脱敏配置备份恢复与一键更新。
 - **2D 扁平周期表模型选择器（默认）& 3D 键盘模式（`Ch8`）**：默认启用纯 DOM 2D 扁平模式（载荷 `-80%+`，`~160 KB vs ~831 KB`，0 WebGL 常驻），同时保留基于原作者独立设计稿仓库 [`RMvdesi/prism-periodic-console`](https://github.com/RMvdesi/prism-periodic-console) 集成并以 `GPL-3.0` 开源的 **3D 键盘模式**随时切回体验。
 - **侧栏项目三级分区（`Ch17 projectPartitions`，默认关闭 0 B）**：按需加载模块（关闭态零编译、零注入、零常驻内存），开启后支持自定义项目分区创建/重命名/删除、原生项目菜单移动归类及跨端口重启的 `project-partitions.json` 原子持久化。
 - **思考转译与标题翻译（`Ch5`）**：按需加载模块，关闭态默认零注入；内置免配置机器翻译与本地/兼容模型流式转译，支持 OS 系统代理自动检测与手动 HTTP/SOCKS5 代理、可选工具摘要与会话标题自动翻译、卡片顶部「一键诊断」及源码路径/行号跳转。
@@ -106,7 +105,7 @@
 <details>
 <summary><strong>技术细节：性能、安全边界、遥测与配置（点击展开）</strong></summary>
 
-**Obsidian Prism (`v1.0.9-beta.2`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、模型配额遥测、思考过程转译及实验性动静态壁纸（Beta）：
+**Obsidian Prism (`v1.0.9-beta.9`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供 Smoked Obsidian 视觉界面、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、模型配额遥测、思考过程转译及实验性动静态壁纸（Beta）：
 
 - **四套深浅配色与细节微调**：内置深色（`obsidian` 深空黑曜、`warm` 暖炭玄岩）与浅色（`crystal` 白昼冷晶、`alabaster` 暖白画册）共四套主题，支持跟随系统/宿主亮暗切换；统一 Smoked Obsidian 烟熏黑曜切面；提供 5 档工业强调色（跟随模型 / 钴蓝 `cobalt` / 鸢尾紫 `iris` / 琥珀金 `amber` / 纯银钛单色 `mono`）、3 档全局圆角、4 档代码等宽字体与连字开关、环境光浓度调节。
 - **Wave P3 300Hz 零降质性能优化、五级水墨流式淡入与 `0fps` 语义余晖**：坚持零砍画质——保留核心浮层毛玻璃质感与丝滑 GPU 合成动画，通过作用域 `WeakMap` 可见性缓存与 `ResizeObserver` 消除交互回流（鼠标连续扫过 `92.7 → 300.0 fps`），加载期展开顶层 `:is()`（Blink `universal-via-:is` `230 → 0`、总通用规则 `-85.93%`），将 `overview-panel` 毛玻璃解耦至独立静态 `::before` 层，采用线性光 `lmix()` + 3 通道 TPDF 抖动消除暗部色带；流式吐字基于 `CSS.highlights` 五级水墨淡入（零 DOM 包裹、零回流），推理稳态背景极光限频 `~30fps` 并在空闲 `1.2s` 后进入 `0fps` 休眠。
@@ -115,7 +114,7 @@
 - **纵深安全边界与本地隔离**：CDP 特权绑定强制校验顶层主 Frame 上下文；本地流式网关与守护服务实施 Fail-Closed `Host` 与跨站校验、UNC/NT 设备路径拦截、`realpath` 敏感凭据防护与更新包 SHA-256 内存校验；行内 Diff 强制校验 Git 仓边界；本地 HTML 预览采用单目录 `HMAC-SHA256` 只读子令牌与受限 `sandbox` 隔离；思考转译防跨源 `apiKey` 复用并阻断内网/云元数据 SSRF。
 - **双窗口配额遥测与 512K 上下文指示**：对齐上游 [`ATtacK030130/antigrative-dashboard`](https://github.com/ATtacK030130/antigrative-dashboard) `v0.9.1`，支持 **5 小时 + 周度双窗口配额监控与线性耗尽预测**、**主会话与 Swarm/子代理 Token 消耗拆分**、**Cache 命中率**及多实例识别，并在外部插件启用时自动礼貌避让。
 - **双模思考转译工作台**：独立按需加载模块（关闭态 `0 B`），支持免配置机器翻译与 OpenAI 兼容流式转译、异步 OS 代理检测与免密本地端点（Ollama/LM Studio/vLLM），`file://` 白名单还原源码跳转，`0600` 权限保存配置。
-- **按需模块化微内核、零-`eval` LZSS 与毫秒级热刷新**：前端拆解为 `ui-runtime.js` 微内核与 6 个控制器，结合零-`eval` UTF-16 LZSS 压缩与 **17 条按需通道（`Ch2–Ch17`）** 及 `.bundle-cache.json` 实现 `~26 ms` 冷启动编译；设置覆盖面板 `47` 项（`CONFIG_SCHEMA` `56` 键、`DEFAULT_CONFIG` `54` 键），变更通过单飞增量广播在 `< 10 ms` 内生效。
+- **按需模块化微内核、零-`eval` LZSS 与毫秒级热刷新**：前端拆解为 `ui-runtime.js` 微内核与按需控制器模块，结合零-`eval` UTF-16 LZSS 压缩与统一磁盘缓存（`.bundle-cache.json`）加快冷启动，配置变更通过单飞增量广播在 `< 10 ms` 内生效，并支持 API 密钥脱敏的 JSON 导出/导入。
 
 </details>
 
@@ -201,7 +200,7 @@ npm run build:macos            # 编译 macOS Universal 安装包 (.dmg)
 #### 仓库核心目录结构
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.0.9-beta.2)
+├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.0.9-beta.9)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 许可证、附加署名声明与仓库引用元数据
 ├── THIRD_PARTY_NOTICES.md              # 吸收整合的上游 MIT 项目完整版权与许可声明
 ├── assets/                             # 插件矢量图标与说明文档截图资源
@@ -215,7 +214,7 @@ obsidian-prism/
 ├── smooth-caret.js / dual-mascot-rig.js# 读写分离编辑器光标跟随与桌面像素双宠模块
 ├── usage-core.js / vial-core.js        # 用量统计/双窗口配额预测纯函数与 512K 浅水波胶囊
 ├── pulse-vial-bridge.js                # 上下文切片拆分与 5h/周配额浮窗桥接器
-├── settings-panel.js                   # 外观设置中心（PRISM_SETTINGS_SCHEMA 47 项 + 扩展项、场景预设、脱敏备份）
+├── settings-panel.js                   # 外观设置中心（主题、场景预设、脱敏备份）
 ├── home-studio-panel.js                # 控制器 1：Studio 新建会话看板（概览/趋势/配额三视图）
 ├── home-ripple-host.js                 # 控制器 2：首页字符波纹矩阵宿主控制器
 ├── model-glyph-crystal.js              # 控制器 3：模型星标与 WebGL2 棱镜状态栏控制器
@@ -255,7 +254,7 @@ obsidian-prism/
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.0.9-beta.2},
+  version      = {1.0.9-beta.9},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }

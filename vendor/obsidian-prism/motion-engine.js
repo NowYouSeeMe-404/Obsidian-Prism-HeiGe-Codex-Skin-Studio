@@ -164,11 +164,12 @@ return Number.isFinite(r.left)&&Number.isFinite(r.top)?{left:+r.left,top:+r.top,
 function glideIndicator(el,prevR,nextR,opts={}){
 if(!el)return noop();
 let tgt=el,fArg=prevR,tArg=nextR,ro=opts||{};
-if(toRect(nextR)===null&&prevR&&prevR!==el&&(isF(prevR.animate)||prevR.tagName)){
+let next=toRect(nextR);
+if(next===null&&prevR&&prevR!==el&&(isF(prevR.animate)||prevR.tagName)){
 tgt=prevR;fArg=el;tArg=prevR;if(nextR&&typeof nextR==='object')ro=nextR;
 }
 if(resolveTier(ro)==='off')return noop(0,'step-end');
-const from=toRect(fArg),to=toRect(tArg||tgt);
+const from=toRect(fArg),to=next||toRect(tArg||tgt);
 if(!to||to.width<=0||to.height<=0)return noop();
 if(!from||from.width<=0||from.height<=0)return spring(tgt,[{opacity:0,transform:'scale(0.94)'},{opacity:1,transform:'scale(1)'}],{...SPRING_PRESETS.indicator,...ro,slot:'glide'});
 const dx=from.left-to.left,dy=from.top-to.top,sx=from.width/to.width,sy=from.height/to.height;
@@ -268,6 +269,8 @@ const tag=(cur.tagName||'').toUpperCase();
 if(tag==='BUTTON'||gA(cur,'role')==='button'){
 if(isDis(cur))return null;
 const tid=gA(cur,'data-testid')||'',cls=String(gA(cur,'class')||cur.className||'');
+// These controls already own their CSS press/selection choreography.
+if(/^(?:model-selector-trigger|permissions-selector-trigger|input-send-button|send-button|input-cancel-button|stop-button|conversation-row-sidebar)$/.test(tid)||/\bag-pp2d-/.test(cls))return null;
 if(tid==='agent-input-box'||tid==='conversation-view'||/\b(surface-composer-card|monaco-editor|cm-editor|agy-home|ag-prism-thought-raw-toggle|ag-prism-thought-overlay)\b/.test(cls))return null;
 if(cur.querySelector){let ed=false;try{ed=Boolean(cur.querySelector('textarea')||cur.querySelector('[contenteditable="true"]')||cur.querySelector('[role="textbox"]'));}catch(_){try{ed=Boolean(cur.querySelector('textarea'));}catch(_e){}}if(ed)return null;}
 if(isF(cur.getBoundingClientRect)){try{const b=cur.getBoundingClientRect();if(b&&(b.width>420||b.height>96))return null;}catch(_){}}
@@ -305,9 +308,10 @@ const t=findTarget(e.target,true);if(t&&!isDis(t.hostEl)&&gate(t.hostEl))trigger
 const onDown=e=>{
 if(!e||(typeof e.button==='number'&&e.button!==0)||isThoughtExcluded(e.target))return;
 const tier=resolveTier(opts);if(tier!=='standard'&&tier!=='ultra')return;
+// Measure before starting any icon animation, avoiding a write/read layout flush.
+const btn=findPressBtn(e.target);
 const t=findTarget(e.target,true);
 if(t&&!isDis(t.hostEl))spring(t.svgEl,[{transform:'scale(1)'},{transform:'scale(0.9)'},{transform:'scale(1)'}],{stiffness:520,damping:28,mass:.7,transformBox:'view-box',transformOrigin:'12px 12px',reducedMotion:opts.reducedMotion,motionTier:opts.motionTier,slot:'press'});
-const btn=findPressBtn(e.target);
 if(btn){
 const tf=btn.style&&btn.style.transform?String(btn.style.transform).trim():'';
 const kf=tf&&tf!=='none'&&!/^scale\([^)]+\)$/.test(tf)?[{scale:'1'},{scale:'0.965'},{scale:'1'}]:[{transform:'scale(1)'},{transform:'scale(0.965)'},{transform:'scale(1)'}];

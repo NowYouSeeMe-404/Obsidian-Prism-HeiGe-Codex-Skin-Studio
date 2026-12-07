@@ -711,3 +711,126 @@ test('OmniServer CORS hardening: zero wildcard *, reflects verified local Origin
   assert.equal(evilOpt.statusCode, 403);
   assert.equal(evilOpt.headers['access-control-allow-origin'], undefined);
 });
+
+test('OmniServer openExternal replaces rundll32 with explorer.exe, encodes quotes/commas, and blocks unsafe protocols', async () => {
+  const serverSource = fs.readFileSync(
+    new URL('../vendor/omni-viewer/omni-server.mjs', import.meta.url),
+    'utf8'
+  );
+  assert.equal(/rundll32/i.test(serverSource), false, 'omni-server.mjs must have zero occurrences of rundll32');
+  assert.equal(
+    /FileProtocolHandler/i.test(serverSource),
+    false,
+    'omni-server.mjs must have zero occurrences of FileProtocolHandler'
+  );
+
+  const spawnCalls = [];
+  let unrefCount = 0;
+  let errorHandlerCount = 0;
+  const mockSpawn = (cmd, args, opts) => {
+    spawnCalls.push({ cmd, args, opts });
+    return {
+      on(ev, fn) {
+        if (ev === 'error' && typeof fn === 'function') errorHandlerCount += 1;
+      },
+      unref() {
+        unrefCount += 1;
+      },
+    };
+  };
+
+  const winServer = new OmniServer({
+    execHooks: { platform: 'win32', spawnExternal: mockSpawn },
+  });
+
+  // 1) HTTPS URL with comma and quotes -> explorer.exe with %2C and %22 encoding, no shell: true
+  const httpsRes = await winServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/a?q=1,2&x="test"',
+  });
+  assert.equal(httpsRes.ok, true);
+  assert.equal(httpsRes.kind, 'url');
+  assert.equal(spawnCalls.length, 1);
+  assert.equal(spawnCalls[0].cmd, 'explorer.exe');
+  assert.deepEqual(spawnCalls[0].args, ['https://example.com/a?q=1%2C2&x=%22test%22']);
+  assert.deepEqual(spawnCalls[0].opts, { detached: true, stdio: 'ignore', windowsHide: true });
+  assert.equal(Boolean(spawnCalls[0].opts.shell), false);
+  assert.equal(errorHandlerCount, 1);
+  assert.equal(unrefCount, 1);
+
+  // 2) mailto URL -> encodes comma -> %2C (and quotes -> %22)
+  const mailtoRes = await winServer.handleRpcAction('openExternal', {
+    target: 'mailto:user@example.com?subject=hi,there',
+  });
+  assert.equal(mailtoRes.ok, true);
+  assert.equal(mailtoRes.kind, 'url');
+  assert.equal(spawnCalls.length, 2);
+  assert.equal(spawnCalls[1].cmd, 'explorer.exe');
+  assert.deepEqual(spawnCalls[1].args, ['mailto:user@example.com?subject=hi%2Cthere']);
+  assert.deepEqual(spawnCalls[1].opts, { detached: true, stdio: 'ignore', windowsHide: true });
+  assert.equal(Boolean(spawnCalls[1].opts.shell), false);
+
+  const mailtoQuoteRes = await winServer.handleRpcAction('openExternal', {
+    target: 'mailto:user@example.com?subject="hi",there',
+  });
+  assert.equal(mailtoQuoteRes.ok, true);
+  assert.equal(spawnCalls.length, 3);
+  assert.deepEqual(spawnCalls[2].args, ['mailto:user@example.com?subject=%22hi%22%2Cthere']);
+
+  // 3) Unsafe protocols, control chars, and remote UNC -> blocked with 0 additional spawnExternal calls
+  const callsBeforeBlocked = spawnCalls.length;
+  const blockedTargets = [
+    'javascript:alert(1)',
+    'file:///C:/Windows/win.ini',
+    'ms-msdt:/id',
+    'https://example.com/a\x00b',
+    'https://example.com/a\r\nb',
+    'https://example.com/a\x1fb',
+    'https://example.com/a\x7fb',
+    '\\\\evil\\share\\a.txt',
+  ];
+  for (const target of blockedTargets) {
+    const res = await winServer.handleRpcAction('openExternal', { target });
+    assert.equal(res.ok, false, `Expected blocked ok=false for ${JSON.stringify(target)}`);
+    assert.equal(res.blocked, true, `Expected blocked=true for ${JSON.stringify(target)}`);
+  }
+  assert.equal(spawnCalls.length, callsBeforeBlocked, 'Blocked targets must trigger 0 spawnExternal calls');
+
+  // 4) darwin & linux platforms dispatch safely without shell
+  const darwinCalls = [];
+  const darwinServer = new OmniServer({
+    execHooks: {
+      platform: 'darwin',
+      spawnExternal: (cmd, args, opts) => {
+        darwinCalls.push({ cmd, args, opts });
+        return { on() {}, unref() {} };
+      },
+    },
+  });
+  const darwinRes = await darwinServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/docs?lang=en',
+  });
+  assert.equal(darwinRes.ok, true);
+  assert.equal(darwinCalls.length, 1);
+  assert.equal(darwinCalls[0].cmd, 'open');
+  assert.deepEqual(darwinCalls[0].args, ['--', 'https://example.com/docs?lang=en']);
+  assert.deepEqual(darwinCalls[0].opts, { detached: true, stdio: 'ignore' });
+
+  const linuxCalls = [];
+  const linuxServer = new OmniServer({
+    execHooks: {
+      platform: 'linux',
+      spawnExternal: (cmd, args, opts) => {
+        linuxCalls.push({ cmd, args, opts });
+        return { on() {}, unref() {} };
+      },
+    },
+  });
+  const linuxRes = await linuxServer.handleRpcAction('openExternal', {
+    target: 'https://example.com/docs?lang=en',
+  });
+  assert.equal(linuxRes.ok, true);
+  assert.equal(linuxCalls.length, 1);
+  assert.equal(linuxCalls[0].cmd, 'xdg-open');
+  assert.deepEqual(linuxCalls[0].args, ['https://example.com/docs?lang=en']);
+  assert.deepEqual(linuxCalls[0].opts, { detached: true, stdio: 'ignore' });
+});

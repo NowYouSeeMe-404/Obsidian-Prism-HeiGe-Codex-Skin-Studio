@@ -3019,9 +3019,13 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
           currentView: '/',
           chatDraft: { kind: 'knowledge', folderId: null, sparkProjectId: null },
           assignments: {
-            'chat-know-1': { mode: 'chat', placement: { kind: 'knowledge', folderId: null }, continuation: 'ready' },
+            'chat-know-1': { mode: 'chat', placement: { kind: 'knowledge', folderId: null }, continuation: 'ready', instructionSnapshot: 'Frozen Pure persona' },
             'chat-spark-1': { mode: 'chat', placement: { kind: 'spark', sparkProjectId: 'sp1' }, continuation: 'ready' },
           },
+          prefs: { chatPolicy: {
+            pure: { instructionsEnabled: true, instructions: 'New Pure persona' },
+            spark: { instructionsEnabled: true, instructions: 'New Spark persona' },
+          } },
           knowledgeFolders: [],
           sparkProjects: [],
           chatSidebar: { knowledge: { rootItems: [], folders: [] }, spark: { projects: [] }, archived: { items: [], totalCount: 0 } },
@@ -3053,6 +3057,10 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(startCalls[0].customAgentSpec.config.case, 'customAgent');
   assert.equal(startCalls[0].customAgentSpec.config.value.excludeDefaultComponents, true);
   assert.ok(startCalls[0].customAgentSpec.config.value.toolNames.includes('search_web'));
+  const identity = (config) => config.systemPromptSections.find((section) => section.title === 'identity').content;
+  assert.match(identity(startCalls[0].customAgentSpec.config.value), /^Persona and tone[^\n]*\nNew Pure persona\n\n/);
+  await win.__agPrismSidebarHostOps.deliverFirstMessage({ idempotencyKey: 'iso-k1:s', cascadeId: resv.cascadeId, kind: 'knowledge', message: 'Hi' });
+  assert.equal(identity(rawSendCalls[0].cascadeConfig.plannerConfig.plannerTypeConfig.value), identity(startCalls[0].customAgentSpec.config.value));
   assert.ok(!startCalls[0].customAgentSpec.config.value.toolNames.includes('write_file'));
   assert.equal(startCalls[0].customAgentSpec.customizationConfig.enableJsonHooks, false);
   assert.equal(startCalls[0].customAgentSpec.cascadeConfig.plannerConfig.customizationDiscoveryConfig.hooks.inheritUser, false);
@@ -3076,6 +3084,8 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.planModel, 1528);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.case, 'customAgent');
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value.excludeDefaultComponents, true);
+  assert.match(identity(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value), /\nFrozen Pure persona\n\n/);
+  assert.doesNotMatch(identity(patchedKnow.cascadeConfig.plannerConfig.plannerTypeConfig.value), /New Pure persona/);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, true);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.toolConfig.writeToFile.forceDisable, true);
   assert.equal(patchedKnow.cascadeConfig.plannerConfig.customizationDiscoveryConfig.hooks.inheritUser, false);
@@ -3085,6 +3095,7 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
     cascadeConfig: { plannerConfig: { planModel: 1532 } },
   });
   const patchedSpark = wrapperSendCalls[2];
+  assert.doesNotMatch(identity(patchedSpark.cascadeConfig.plannerConfig.plannerTypeConfig.value), /New Spark persona/);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, true);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.invokeSubagent.enabled, false);
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.writeToFile.forceDisable, false, 'Spark 默认保留受控文件写入');
@@ -3092,6 +3103,12 @@ test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolat
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.runCommand.forceDisable, undefined, 'Spark 仅将命令设为 OFF 审批，不强制禁用');
   assert.equal(patchedSpark.cascadeConfig.plannerConfig.toolConfig.runCommand.autoCommandConfig.autoExecutionPolicy, 1);
 
+  rootEl.__reactFiber$iso.sibling.sibling.memoizedProps.value.core.conversationService = {
+    reserveConversation: async ({ customInstructions }) => ({ cascadeId: customInstructions === 'New Spark persona' ? 'conv-spark' : '' }),
+    sendMessage: async ({ cascadeId, customInstructions }) => ({ cascadeId, status: customInstructions === 'New Spark persona' ? 'delivered' : 'not-received' }),
+  };
+  assert.equal((await win.__agPrismSidebarHostOps.reserveSession({ kind: 'spark', idempotencyKey: 'iso-spark:r' })).cascadeId, 'conv-spark');
+  assert.equal((await win.__agPrismSidebarHostOps.deliverFirstMessage({ kind: 'spark', idempotencyKey: 'iso-spark:s', cascadeId: 'conv-spark' })).status, 'delivered');
   // 3) destroy() 后 100% 卸除守卫
   const origFnBeforeDestroy = fakeLsWrapper.sendUserCascadeMessage;
   win.__agPrismSidebar.destroy();
@@ -3106,6 +3123,7 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
 
   // 默认策略自动补齐
   const initialPolicy = svc.getSnapshot().prefs.chatPolicy;
+  const expectedInstructions = 'A\nB\n\t' + '😀'.repeat(3997) + 'Z';
   assert.equal(initialPolicy.pure.webSearch, true);
   assert.equal(initialPolicy.pure.zeroTools, false);
   assert.deepEqual(initialPolicy.pure.allowedPlugins, []);
@@ -3119,9 +3137,12 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
       chatPolicy: {
         pure: {
           zeroTools: false,
+          instructionsEnabled: true,
+          instructions: 'A\r\nB\r\t\x00\x08\x0b\x0c\x1f\x7f' + '😀'.repeat(3997) + 'Zextra',
           allowedPlugins: ['companion-pack', 'COMPANION-PACK', 'bad\nname', '   '],
           allowedMcps: ['docs-mcp'],
         },
+        spark: { instructionsEnabled: false, instructions: 'Spark persona' },
         showTelemetryAboveComposer: false,
       },
     },
@@ -3131,6 +3152,18 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
   assert.deepEqual(res1.snapshot.prefs.chatPolicy.pure.allowedMcps, ['docs-mcp']);
   assert.equal(res1.snapshot.prefs.chatPolicy.spark.schedule, true, '更新 Pure 不应影响 Spark 既有配置');
   assert.equal(res1.snapshot.prefs.chatPolicy.showTelemetryAboveComposer, false);
+  assert.equal(res1.snapshot.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  assert.equal(expectedInstructions.length, 8000);
+  await svc.handleRpcAction('switch-mode', { to: 'chat' });
+  const first = await svc.handleRpcAction('send-chat-first', { message: 'Pure persona test' });
+  assert.equal(first.ok, true);
+  const cid = first.result.cascadeId;
+  assert.equal(first.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
+  const disabled = await svc.handleRpcAction('set-prefs', { patch: { chatPolicy: { pure: { instructionsEnabled: false }, spark: { instructionsEnabled: true } } } });
+  assert.equal(disabled.snapshot.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  const folder = await svc.handleRpcAction('create-knowledge-folder', { name: 'Persona tests' });
+  const moved = await svc.handleRpcAction('move-chat-session', { cascadeId: cid, folderId: folder.result.folder.id });
+  assert.equal(moved.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
 
   // 重启后持久化不丢失且全局权限写入仍为 0
   await svc.dispose();
@@ -3139,6 +3172,17 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
   assert.deepEqual(reopened.getSnapshot().prefs.chatPolicy.pure.allowedPlugins, ['companion-pack']);
   assert.deepEqual(reopened.getSnapshot().prefs.chatPolicy.pure.allowedMcps, ['docs-mcp']);
   assert.equal(reopened.getSnapshot().prefs.chatPolicy.showTelemetryAboveComposer, false);
+  const persisted = reopened.getSnapshot();
+  assert.equal(persisted.prefs.chatPolicy.pure.instructionsEnabled, false);
+  assert.equal(persisted.prefs.chatPolicy.pure.instructions, expectedInstructions);
+  assert.equal(persisted.prefs.chatPolicy.spark.instructionsEnabled, true);
+  assert.equal(persisted.prefs.chatPolicy.spark.instructions, 'Spark persona');
+  const reset = await reopened.handleRpcAction('set-prefs', { patch: { chatPolicy: sanitizeChatPolicy() } });
+  for (const mode of ['pure', 'spark']) {
+    assert.equal(reset.snapshot.prefs.chatPolicy[mode].instructionsEnabled, false);
+    assert.equal(reset.snapshot.prefs.chatPolicy[mode].instructions, '');
+  }
+  assert.equal(reset.snapshot.assignments[cid].instructionSnapshot, expectedInstructions);
   assert.equal(reopened.getPermissionAudit().globalPermissionWrites, 0);
 });
 
@@ -3289,6 +3333,7 @@ test('v2 sidebar-client dynamically resolves plugin/MCP whitelists and honors Pu
   assert.equal(disc1.hooks.inheritUser, false);
   assert.equal(disc1.mcp.servers.length, 1);
   assert.equal(disc1.mcp.servers[0].serverName, 'notes-mcp');
+  assert.equal(disc1.mcp.servers[0].forceAllToolsEager, true);
   assert.equal(disc1.mcp.servers[0].$typeName, undefined);
   assert.equal(spec1.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, false);
   assert.equal(spec1.cascadeConfig.plannerConfig.toolConfig.generateImage.forceDisable, true);
@@ -3312,6 +3357,7 @@ test('v2 sidebar-client dynamically resolves plugin/MCP whitelists and honors Pu
   const specSpark = JSON.parse(JSON.stringify(startCalls[1].customAgentSpec));
   assert.equal(specSpark.cascadeConfig.plannerConfig.toolConfig.mcp.forceDisable, false);
   assert.equal(specSpark.cascadeConfig.plannerConfig.customizationDiscoveryConfig.mcp.servers[0].serverName, 'notes-mcp');
+  assert.equal(specSpark.cascadeConfig.plannerConfig.customizationDiscoveryConfig.mcp.servers[0].forceAllToolsEager, true);
   assert.deepEqual(specSpark.config.value.toolNames, ['search_web', 'generate_image', 'read_file', 'write_file', 'edit_file', 'schedule']);
 
   // 2) 开启 Pure zeroTools 后强制清空白名单与 toolNames，并打开 forceDisableToolCalling

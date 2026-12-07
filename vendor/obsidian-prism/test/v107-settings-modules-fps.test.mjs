@@ -323,6 +323,7 @@ function createMiniDom() {
 // ── 1. model-glyph-crystal.js: #2a effortSliderModule='off' + #8b palette='host' ──
 test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans orchestrator-effort-bar & crystal loop, and light palette="host" avoids alabaster warm tint', () => {
   const src = fs.readFileSync(path.join(ROOT, 'model-glyph-crystal.js'), 'utf8');
+  const ocpSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'orch-crystal-panel.js'), 'utf8');
   const clock = makeFakeClock(1000);
   const { doc, html, body, makeEl } = createMiniDom();
 
@@ -348,6 +349,7 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   };
   sb.window = sb;
   sb.globalThis = sb;
+  vm.runInNewContext(ocpSrc, sb);
   vm.runInNewContext(src, sb);
 
   let mountCount = 0;
@@ -392,7 +394,7 @@ test('model-glyph-crystal (#2a & #8b): effortSliderModule="off" blocks/cleans or
   assert.equal(panel.querySelector('[data-testid="orchestrator-effort-bar"]'), null, 'off attr must block orchestrator-effort-bar mount');
   assert.equal(mountCount, 0, 'off attr must mount 0 crystal instances');
   assert.equal(ctl.getActiveCrystalTrack(), null);
-  assert.ok(panel.querySelectorAll('.ag-cs-panel-row-glyph').length >= 1, 'Model row brand glyphs must remain mounted');
+  assert.equal(panel.querySelectorAll('.ag-cs-panel-row-glyph').length, 0, 'Retired legacy panel row glyphs must stay absent');
 
   // 1b) getCfg().effortSliderModule === 'off' also blocks mount even when html attr is absent
   html.removeAttribute('data-ag-cs-effort-slider');
@@ -586,13 +588,14 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
 
   let gapMs = 0;
   let isDark = true;
+  let accentTone = 'follow';
   const ctl = sb.__agPrismRimCanvas.createPrismRimCanvasController({
     isDestroyed: () => false,
     isDarkTheme: () => isDark,
     motionReduced: () => false,
     getMinFrameGapMs: () => gapMs,
     getAmbientIntensity: () => 1,
-    getAccentTone: () => 'follow',
+    getAccentTone: () => accentTone,
     canMountRealCanvas: () => true,
     setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
     runGuardedMut: (fn) => fn(),
@@ -608,40 +611,40 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   }
   assert.equal(strokeCount, 4, 'native targetFps (0ms) must draw every 240Hz frame without 16ms cap');
 
-  // 3b) 180Hz (gap=4.8ms): 3.5ms skips via setTimeout (0 idle rAF spin), next +2ms (5.5ms total) draws
+  // 3b) 180Hz (gap=4.8ms): 3.5ms skips via native rAF alignment (0 setTimeout double-hop), next +2ms (5.5ms total) draws
   gapMs = 4.8;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(3.5);
   assert.equal(strokeCount, 0, '180Hz (4.8ms) must throttle 3.5ms interval');
-  assert.equal(clock.rafs.size, 0, 'Throttled wait must use setTimeout instead of spinning rAF');
-  clock.advanceTimers(2.0);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, 'Throttled wait must align cleanly via native rAF without setTimeout double-hop');
+  assert.equal(clock.timers.size, 0, 'Throttled wait must not arm setTimeout double-hop timer');
+  clock.flushRafs(2.0);
   assert.equal(strokeCount, 1, '180Hz (4.8ms) must draw once 5.5ms elapsed');
 
-  // 3c) 120Hz (gap=7.5ms): 6ms skips via setTimeout, +2.5ms (8.5ms total) draws
+  // 3c) 120Hz (gap=7.5ms): 6ms skips via native rAF alignment, +2.5ms (8.5ms total) draws
   gapMs = 7.5;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(6.0);
   assert.equal(strokeCount, 0, '120Hz (7.5ms) must throttle 6ms interval');
-  assert.equal(clock.rafs.size, 0, '120Hz throttle must not spin empty rAF');
-  clock.advanceTimers(2.5);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, '120Hz throttle must align via native rAF');
+  assert.equal(clock.timers.size, 0, '120Hz throttle must not arm setTimeout');
+  clock.flushRafs(2.5);
   assert.equal(strokeCount, 1, '120Hz (7.5ms) must draw once 8.5ms elapsed');
 
-  // 3d) 60Hz (gap=15.2ms): 10ms skips via setTimeout, +6ms (16ms total) draws
+  // 3d) 60Hz (gap=15.2ms): 10ms skips via native rAF alignment, +6ms (16ms total) draws
   gapMs = 15.2;
   strokeCount = 0;
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(10.0);
   assert.equal(strokeCount, 0, '60Hz (15.2ms) must throttle 10ms interval');
-  assert.equal(clock.rafs.size, 0, '60Hz throttle must not spin empty rAF');
-  clock.advanceTimers(6.0);
-  clock.flushRafs(0);
+  assert.equal(clock.rafs.size, 1, '60Hz throttle must align via native rAF');
+  assert.equal(clock.timers.size, 0, '60Hz throttle must not arm setTimeout');
+  clock.flushRafs(6.0);
   assert.equal(strokeCount, 1, '60Hz (15.2ms) must draw once 16ms elapsed');
 
   // 3e) < 0.5px micro-jitter skips redraw while 1.0px fine move draws smoothly under native (0ms)
@@ -655,8 +658,9 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   assert.equal(strokeCount, 1, '1.0px fine move must trigger crisp rim redraw');
   px += 1.3;
 
-  // 3f) #8b Light mode palette='host' vs 'obsidian' vs 'warm' under alabaster preset
+  // 3f) Daytime Optical Crystal Prism RIM_PALETTES.*.light: crisp chromatic dispersion on light surfaces (0 pure white)
   isDark = false;
+  accentTone = 'follow';
   html.setAttribute('data-ag-cs-accent', 'follow');
   html.setAttribute('data-ag-cs-light-preset', 'alabaster');
 
@@ -664,26 +668,52 @@ test('prism-rim-canvas (1A & #8b): follows targetFps (native/180/120/60) without
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#9A3412', 'Light obsidian + alabaster must use warm rim stops');
+  assert.equal(lastGradientStops[0][1], '#F59E0B', 'Light obsidian + alabaster must start with sunlit amber core #F59E0B');
+  assert.equal(lastGradientStops[1][1], '#D97706', 'Light obsidian + alabaster must carry burnished amber stop 1');
+  assert.equal(lastGradientStops[2][1], '#EA580C', 'Light obsidian + alabaster must carry warm caramel stop 2');
 
   html.setAttribute('data-ag-cs-palette', 'host');
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#2563EB', 'Light host + alabaster must stay default blue rim stops');
+  assert.equal(lastGradientStops[0][1], '#0EA5E9', 'Light host + alabaster must stay default crystal sky core #0EA5E9');
+  assert.equal(lastGradientStops[1][1], '#2563EB', 'Light host + alabaster must carry sapphire cobalt stop 1');
+  assert.equal(lastGradientStops[2][1], '#7C3AED', 'Light host + alabaster must carry iris violet stop 2');
 
   html.setAttribute('data-ag-cs-palette', 'warm');
   px += 12;
   ctl.onPointerMove({ clientX: px, clientY: 140 });
   clock.flushRafs(5);
-  assert.equal(lastGradientStops[0][1], '#9A3412', 'Light warm palette must keep warm rim stops');
+  assert.equal(lastGradientStops[0][1], '#F59E0B', 'Light warm palette must start with sunlit amber core #F59E0B');
+  assert.equal(lastGradientStops[1][1], '#D97706', 'Light warm palette must carry burnished amber stop 1');
+  assert.equal(lastGradientStops[2][1], '#EA580C', 'Light warm palette must carry warm caramel stop 2');
 
-  // 3g) Idle VRAM reclaim after 1800ms when pointer leaves box range
+  for (const [tone, s0, s1, s2] of [
+    ['cobalt', '#0EA5E9', '#0284C7', '#2563EB'],
+    ['iris', '#8B5CF6', '#7C3AED', '#9333EA'],
+    ['amber', '#F59E0B', '#D97706', '#EA580C'],
+    ['mono', '#334155', '#475569', '#64748B'],
+  ]) {
+    accentTone = tone;
+    html.setAttribute('data-ag-cs-accent', tone);
+    px += 12;
+    ctl.onPointerMove({ clientX: px, clientY: 140 });
+    clock.flushRafs(5);
+    assert.equal(lastGradientStops[0][1], s0, `Light ${tone} must use crisp core ${s0} (0 pure white)`);
+    assert.equal(lastGradientStops[1][1], s1, `Light ${tone} must carry mid tone ${s1} at stop 1`);
+    assert.equal(lastGradientStops[2][1], s2, `Light ${tone} must carry dispersion hue ${s2} at stop 2`);
+  }
+  accentTone = 'follow';
+  html.setAttribute('data-ag-cs-accent', 'follow');
+
+  // 3g) Warm texture reuse at 1850ms, then idle VRAM reclaim after 15000ms when pointer leaves box range
   assert.ok(createdCanvases[0].width > 0);
   ctl.onPointerMove({ clientX: 900, clientY: 900 });
   clock.flushRafs(5);
   clock.advanceTimers(1850);
-  assert.equal(createdCanvases[0].width, 0, 'Cleared rim canvas must zero VRAM after 1800ms idle');
+  assert.ok(createdCanvases[0].width > 0, 'Cleared rim canvas must keep warm texture during short 1.8s pause');
+  clock.advanceTimers(13200);
+  assert.equal(createdCanvases[0].width, 0, 'Cleared rim canvas must zero VRAM after 15000ms idle');
   assert.equal(createdCanvases[0].height, 0);
 
   ctl.teardown();
@@ -863,22 +893,22 @@ test('home-ripple-host (#4, 1A, #8b): ambient=0 blocks click disturb/rAF, active
   clock.flushRafs(6.0);
   assert.equal(fieldDrawCalls, 1);
 
-  // 4d) Low-energy / afterglow tail (waveActive=false, fieldBusy=true) still keeps 33ms power-saving cadence
+  // 4d) Low-energy / afterglow tail (waveActive=false, fieldBusy=true) still keeps 33ms power-saving cadence via native rAF alignment (0 setTimeout)
   waveActive = false;
   fieldBusy = true;
   gapMs = 0;
   fieldDrawCalls = 0;
   clock.flushRafs(3.3);
   assert.equal(fieldDrawCalls, 0, 'Low-energy tail must retain 33ms power-saving floor even when rawGap=0');
-  assert.equal(clock.rafs.size, 0);
-  assert.equal(clock.timers.size, 1, 'Low-energy 300Hz frame should align via setTimeout');
+  assert.equal(clock.rafs.size, 1, 'Low-energy 300Hz frame must align via native rAF');
+  assert.equal(clock.timers.size, 0, 'Low-energy 300Hz frame must NOT arm setTimeout double-hop timer');
 
   // And when fieldBusy settles, returns cleanly to 0fps idle sleep
   fieldBusy = false;
-  clock.advanceTimers(40);
-  clock.flushRafs(4);
+  clock.flushRafs(34);
   assert.equal(m.sleeping, true);
   assert.equal(clock.rafs.size, 0);
+  assert.equal(clock.timers.size, 0);
   ctl.unmount();
 });
 

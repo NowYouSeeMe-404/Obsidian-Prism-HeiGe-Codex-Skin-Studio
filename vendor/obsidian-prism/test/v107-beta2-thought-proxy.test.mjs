@@ -1056,6 +1056,10 @@ test('4) Issue #27 five root-cause regressions: streaming wakeup without flags.l
     rootBody.appendChild(panel1);
 
     api.scanImmediate();
+    for (let i = 0; i < 25 && panel1.getAttribute('data-op-zh-pending') !== '1'; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      api.scanImmediate();
+    }
     assert.equal(panel1.getAttribute('data-op-zh-pending'), '1', 'Streaming panel should show pending state');
 
     // Simulate host sleeping/hidden (0 polling while hidden), then waking + finishing shimmer without calling api.scan()
@@ -1069,7 +1073,9 @@ test('4) Issue #27 five root-cause regressions: streaming wakeup without flags.l
     doc.dispatchDocEvent('visibilitychange');
 
     // Wait for streaming watcher + FINISH_GATE (450ms) + QUIET_GATE (900ms)
-    await new Promise((r) => setTimeout(r, 1200));
+    for (let i = 0; i < 60 && panel1.getAttribute('data-op-zh-ready') !== '1'; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
     assert.equal(panel1.getAttribute('data-op-zh-ready'), '1', 'RC-1: Must auto-wake and translate after shimmer removal without external scan()');
 
     // RC-3a: Fine quickPanelStamp catches middle paragraph change (same length & last char)

@@ -68,7 +68,7 @@ function harness() {
   for (const file of ['motion-engine.js', 'ripple-core.js', 'prism-rim-canvas.js', 'stream-choreography.js']) {
     let text = fs.readFileSync(new URL(`../vendor/obsidian-prism/${file}`, import.meta.url), 'utf8');
     if (file === 'stream-choreography.js') {
-      const replacements = [[`S_CV = '[data-testid="conversation-view"]'`, `S_CV = ${JSON.stringify(streamSelectors.conversation)}`],
+      const replacements = [[`S_CV = _ts('conversation-view')`, `S_CV = ${JSON.stringify(streamSelectors.conversation)}`],
         [`const PROSE_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"] [data-markdown-root]';`, `const PROSE_SEL = ${JSON.stringify(streamSelectors.prose)};`]];
       for (const [before, after] of replacements) { assert.equal(text.split(before).length, 2); text = text.replace(before, after); }
     }

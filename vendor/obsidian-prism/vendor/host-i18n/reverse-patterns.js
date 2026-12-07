@@ -516,6 +516,10 @@
       regex: '^12月 (\\d{1,2}(?:, \\d{4})?(?:, \\d{1,2}:\\d{2}(?::\\d{2})?(?: (?:AM|PM))?)?(?: - (?:[A-Z][a-z]{2} )?\\d{1,2})?)$',
       replacement: 'Dec $1',
     },
+    {
+      regex: '^加载更早的消息（当前显示\\s*([\\d,]+)\\s*/\\s*([\\d,]+)）$',
+      replacement: 'Load older messages, showing $1 of $2',
+    },
   ];
 
   /**
@@ -558,10 +562,12 @@
       'model-selector-list': 1,
       'model-selector-item': 1,
       'model-selector-orchestrator': 1,
+      'model-selector-effort-header': 1,
       'orchestrator-picker-row': 1,
     },
     safeExact: {
       Model: 1, 模型: 1, New: 1, 新: 1, 新建: 1, Yeni: 1,
+      'Thinking effort': 1, 'Thinking Effort': 1, 推理强度: 1, 'Düşünme çabası': 1, 'Düşünme Çabası': 1,
       'Leaving Soon': 1, 即将下线: 1, 'Yakında Kaldırılacak': 1,
       Notice: 1, 提示: 1, Bildirim: 1,
       'View Usage': 1, 'View usage': 1, 'View Model Usage': 1, 'View Usage Details': 1,

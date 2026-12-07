@@ -2,7 +2,7 @@
 import os from 'node:os';
 
 export const SECRET_TOKEN_RE =
-  /(sk-[A-Za-z0-9_\-]{6,}|AIza[A-Za-z0-9_\-]{12,}|xai-[A-Za-z0-9_\-]{8,}|ghp_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|Bearer\s+[A-Za-z0-9._\-]{8,})/gi;
+  /(sk-[A-Za-z0-9_\-]{6,}|AIza[A-Za-z0-9_\-]{12,}|xai-[A-Za-z0-9_\-]{8,}|ghp_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|gsk_[A-Za-z0-9_\-]{12,}|hf_[A-Za-z0-9]{12,}|pplx-[A-Za-z0-9_\-]{12,}|nvapi-[A-Za-z0-9_\-]{12,}|Bearer\s+[A-Za-z0-9._\-:+\/=]{8,}|x-(?:goog-)?api-key\s*[:=]\s*[^\s"';,}]{8,})/gi;
 
 export const URL_SECRET_QUERY_RE = /([?&](?:token|auth|signature|key|secret)=)[^&\s#"']+/gi;
 
@@ -15,7 +15,7 @@ function escapeRegexChars(str) {
  */
 export function sanitizeSecretText(text) {
   return String(text || '')
-    .replace(/https?:\/\/[^/\s:@]+:[^/\s@]+@/gi, 'https://***@')
+    .replace(/(https?|socks(?:4a?|5h?)?):\/\/[^/\s:@]+:[^/\s@]+@/gi, '$1://***@')
     .replace(URL_SECRET_QUERY_RE, '$1<REDACTED>')
     .replace(SECRET_TOKEN_RE, '***REDACTED***');
 }

@@ -15,6 +15,8 @@ import {
   SIDEBAR_BINDING,
   WALLPAPER_BINDING,
   SUGGESTER_BINDING,
+  WALLPAPER_ALLOWED_ACTIONS,
+  WALLPAPER_MUTATING_ACTIONS,
   resolveStorageGuardStatePath,
   resolveUsageCachePath,
   resolvePortFileCandidates,
@@ -72,7 +74,9 @@ import {
   isTrustedMainFrameBindingCall,
   isTrustedHostContext,
   resolveTrustedBroadcastContextId,
+  executeWallpaperRpc,
 } from './rpc-dispatcher.mjs';
+import { WallpaperStudioServer } from './wallpaper-studio-server.mjs';
 import { deliverPeriodicPickerFullToEntry } from './channel-sync-engine.mjs';
 import { DaemonLoop } from './daemon-loop.mjs';
 import { SwarmSessionManager } from './swarm-session-manager.mjs';
@@ -100,6 +104,9 @@ export class PrismDaemon extends PrismDaemonCompatBase {
       metricsProvider = null,
       thoughtService = null,
       wallpaperService = null,
+      wallpaperStudioServer = null,
+      studioWebPort = null,
+      studioUiToken = null,
       suggesterService = null,
       omniExecHooks = null,
       sidebarService = null,
@@ -163,6 +170,7 @@ export class PrismDaemon extends PrismDaemonCompatBase {
       redact: (t) => this._redactSensitiveText(t),
       isOmniEnabled: () => this._isOmniEnabled(),
       isSidebarStudioEnabled: () => this._isSidebarStudioEnabled(),
+      isInlineDiffEnabled: () => this._isInlineDiffEnabled(),
       isSwarmTargetInfo: (info) => this._isSwarmTargetInfo(info),
       hasSwarmSession: (tid) => this.channelOrchestrator.swarmManager.swarmSessions.has(tid),
       onSwarmTargetEvent: (info) => this.channelOrchestrator.swarmManager.handleSwarmTargetEvent(info),
@@ -275,10 +283,35 @@ export class PrismDaemon extends PrismDaemonCompatBase {
       invokeExecuteRepoAction: (p) => this.executeRepoAction(p),
       invokeBroadcastConfigRefresh: () => this.broadcastConfigRefresh(),
       invokeEnsureMainFrameId: (e, t, r) => this._ensureMainFrameId(e, t, r),
+      invokeVerifyAndHealEntry: (e, f) => this.verifyAndHealEntry(e, f),
     });
+
+    this.wallpaperStudioServer =
+      wallpaperStudioServer ||
+      new WallpaperStudioServer({
+        rootDir: this._rootDir,
+        studioWebPort,
+        studioUiToken,
+        executeWallpaperRpc: (act, payload, callOpts) => this.executeWallpaperRpc(act, payload, callOpts),
+        ensureWallpaperService: () => this.ensureWallpaperService(),
+        log: (m) => this.log(m),
+      });
+    this.channelOrchestrator.services.attachWallpaperStudioServer(this.wallpaperStudioServer);
+
+    const useDynamicPollInterval = opts.pollIntervalMs === undefined || opts.dynamicPollInterval === true;
+    const getPollIntervalMs = useDynamicPollInterval
+      ? () => {
+          try {
+            const v = this._cdp?.readConfig?.()?.pollIntervalMs;
+            if (typeof v === 'number' && Number.isInteger(v) && v >= 500 && v <= 60000) return v;
+          } catch {}
+          return readCliPollIntervalMs(this._rootDir);
+        }
+      : null;
 
     this.daemonLoop = new DaemonLoop({
       pollIntervalMs,
+      getPollIntervalMs,
       enabledCheck,
       pendingRunInBgMarkerPath,
       getRootDir: () => this._rootDir,
@@ -366,6 +399,7 @@ export class PrismDaemon extends PrismDaemonCompatBase {
   _getPeriodicPickerCodeHash(expr) { return this._getChannelCodeHash('periodicPicker', expr); }
   _getPeriodicPickerCfgSig(cfg, expr) { return this._getChannelCfgSig('periodicPicker', cfg, expr); }
   _getWallpaperCodeHash(expr) { return this._getChannelCodeHash('wallpaper', expr); }
+  _getWallpaperExprHash(expr) { return this._getChannelCodeHash('wallpaper', expr); }
   _getWallpaperCfgSig(cfg, expr) { return this._getChannelCfgSig('wallpaper', cfg, expr); }
   _getThoughtCodeHash(expr) { return this._getChannelCodeHash('thought', expr); }
   _getThoughtCfgSig(cfg, expr) { return this._getChannelCfgSig('thought', cfg, expr); }
@@ -485,6 +519,19 @@ export class PrismDaemon extends PrismDaemonCompatBase {
   _isTrustedMainFrameBindingCall(e, ctx) { return isTrustedMainFrameBindingCall(e, ctx); }
   _resolveTrustedBroadcastContextId(other) { return resolveTrustedBroadcastContextId(other); }
   handleBindingCall(entry, params) { return this._s().rpcDispatcher.handleBindingCall(entry, params); }
+  executeWallpaperRpc(action, payload, opts) { return this._s().rpcDispatcher.executeWallpaperRpc(action, payload, opts); }
+  _executeWallpaperRpc(action, payload, opts) { return this.executeWallpaperRpc(action, payload, opts); }
+  _deliverWallpaperRuntimeToEntry(e, ctx) { return this._s().rpcDispatcher.deliverWallpaperRuntimeToEntry(e, ctx); }
+  _deliverWallpaperHudToEntry(e, ctx, o) { return this._s().rpcDispatcher.deliverWallpaperHudToEntry(e, ctx, o); }
+  _dispatchWallpaperUiCommand(cmd, o) { return this._s().rpcDispatcher.dispatchWallpaperUiCommand(cmd, o); }
+  _broadcastWallpaperConfigToWindows(cfg, o) { return this._s().rpcDispatcher.broadcastWallpaperConfigToWindows(cfg, o); }
+  startWallpaperStudioServer() { return this._s().channelOrchestrator.services.startWallpaperStudioServer(); }
+  _startStudioWebServer() { return this.startWallpaperStudioServer(); }
+  stopWallpaperStudioServer() { return this._s().channelOrchestrator.services.stopWallpaperStudioServer(); }
+  _stopStudioWebServer() { return this.stopWallpaperStudioServer(); }
+  get _studioWebServer() { return this._s().wallpaperStudioServer?.server || null; }
+  get _studioWebPort() { return this._s().wallpaperStudioServer?.getPort?.() || 0; }
+  get _studioWebStartingPromise() { return this._s().wallpaperStudioServer?._startingPromise || null; }
 
   _recoverPendingRunInBackgroundOnBoot() { return this._s().daemonLoop.recoverPendingRunInBackgroundOnBoot(); }
   tick() { return this._s().daemonLoop.tick(); }
@@ -515,7 +562,7 @@ function resolveCliShardedBundleCachePath(rootDir, gitRepoDir) {
 
 export function readCliPollIntervalMs(rootDir) {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(rootDir || DEFAULT_ROOT_DIR, 'config.json'), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(path.join(rootDir || DEFAULT_ROOT_DIR, 'config.json'), 'utf8').replace(/^\uFEFF/, ''));
     const v = raw && typeof raw === 'object' ? raw.pollIntervalMs : undefined;
     if (typeof v === 'number' && Number.isInteger(v) && v >= 500 && v <= 60000) return v;
   } catch {}
@@ -530,6 +577,7 @@ export function runDaemonCli(argv = process.argv) {
     rootDir: cli.rootDir,
     gitRepoDir: cli.gitRepoDir,
     overridePort: cli.port,
+    dynamicPollInterval: true,
     ...(cfgPollMs !== undefined ? { pollIntervalMs: cfgPollMs } : {}),
     ...(shardedCachePath ? { bundleCachePath: shardedCachePath } : {}),
   });
@@ -572,6 +620,10 @@ export {
   TelemetrySubsystem,
   UpdateStorageSubsystem,
   RpcDispatcher,
+  WallpaperStudioServer,
+  executeWallpaperRpc,
+  WALLPAPER_ALLOWED_ACTIONS,
+  WALLPAPER_MUTATING_ACTIONS,
   DaemonLoop,
   DaemonLogger,
   PidLockManager,

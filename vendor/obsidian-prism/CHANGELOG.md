@@ -5,6 +5,302 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 本项目遵循语义化版本（SemVer）规范，记录各正式版本的新增功能、架构变更、安全加固与缺陷修复。
 
+## [1.0.9-beta.9] - 2026-12-07
+
+> **Pre-release Beta Train**: This stabilization and architecture-slimming beta release eliminates cursor-tracked prism rim translation drift when toggling sidebars in full-window subagent sessions, resolves Prism Dock `language="auto"` locale short-circuiting (`#349`), stops forcibly appending `/v1` to custom AI relay URLs (`#347`), aligns `v2.38.0` compact composer snow ridges (`#348`), fixes three Wallpaper Mica / maximized side-panel / Studio Home layout issues (`#350`), integrates `@beihuNF`'s macOS PRs (`#344`, `#346` / `#343`), and delivers major codebase slimming across core runtime, composer drafts, offline archival, telemetry capsule, and effort slider. `v1.0.8` remains the Stable `latest` release; AGY Dock `.zip` packages are published on Stable releases only.
+>
+> **预发布 Beta 班车**：本版本聚焦稳定性缺陷修复、跨平台体验打磨与核心代码瘦身——彻底消除子代理全屏窗口开合侧栏时输入框棱镜高光水平错位与同类平移缓存漂移，修复 Prism Dock `language="auto"` 被宿主 `<html lang="en">` 短路为全英文（`#349`）、自定义 AI 中转地址强拼 `/v1`（`#347`）、`v2.38.0` 紧凑输入框下雪顶脊双层露边（`#348`）以及壁纸毛玻璃/最大化右侧栏/Studio Home 顶距三项视觉问题（`#350`），合并 `@beihuNF` 两项 macOS 贡献（PR `#344`、PR `#346` / `#343`），并完成核心运行时、草稿保存、离线归档、遥测胶囊与推理滑条五路减负瘦身。`v1.0.8` 继续作为正式版 `latest`，AGY Dock 官方市场 `.zip` 包仅随正式版发布。
+>
+> *3D Periodic Table Console attribution: integrated by the same author from [`RMvdesi/prism-periodic-console`](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
+
+### English Summary
+
+#### Bug Fixes & Cross-Platform Reliability
+- **Prism Rim & Layout-Translation Cache Invalidation**: Added layout-container `ResizeObserver` invalidation and lightweight active-pointer rect recalibration across `prism-rim-canvas.js`, `crystal-prism-core.js`, `smooth-caret.js`, and `src/runtime/holiday-snow-enhancer.js`, eliminating horizontal prism highlight offsets when toggling sidebars in full-window subagent sessions with centered `max-width` composers.
+- **Prism Dock `language="auto"` & Live Locale Refresh (`#349`)**: Prioritized `data-ag-cs-lang` and `navigator.language` over the host's fixed `<html lang="en">` in `vendor/prism-dock/dock-bridges.js`, and included `language` in Home Studio config/hash signatures with an `en` fallback under `auto` so switching locales refreshes Home Studio immediately.
+- **Custom AI Relay Base URL Preservation (`#347`)**: Removed forced `/v1` auto-appending when saving bare-domain or custom-path endpoints across `translator-service.mjs`, `llm-profiles-service.mjs`, and `prompt-enhancer`, keeping SSRF/protocol safety checks intact and falling back cleanly on `/models` 404 probes.
+- **v2.38.0 Holiday Snow Ridge & Wallpaper / Studio Home Polish (`#348`, `#350`)**: Calibrated `composer="on"` snow ridge offset from `5.5px` to exact integer `4px` to eliminate top/corner double-edge overshoot; decoupled `.ag-cs-home-panel` from `--ag-wp-mica-input` to prevent stretched crops; hardened maximized side-panel backdrop opacity (`0.92–0.96`) and removed transition flicker; and raised Studio Home top clearance to `68px`.
+- **macOS Offline Archive Gate, POSIX Rescue Relaunch & Pinned Dock Geometry (`#343`, PR `#344`, PR `#346`)**: Exempted macOS `sidecar_sdk` plugin helper orphans (including quoted paths and `(Plugin)` variants), added POSIX rescue relaunch after timeout/settle aborts, surfaced `.last-archive-result.json` failure summaries across all 9 locales in Prism Dock, shifted `toggle-aux-sidebar` cleanly when pinned on macOS, and eliminated the `4px` Pin/Unpin vertical jump across all platforms.
+
+#### Architecture Slimming & CI Stability
+- **Core Runtime, Drafts & Archive Cleanup**: Trimmed `ui-runtime.js` by `11.8 KB`, consolidated `composer-drafts-store.mjs` onto a single serialized write queue with clean `clearAsync` / `shutdown` drain, unminified `inline-fallback.js` into readable source while deduplicating `TIER_CSS`, removed dead `effort-i18n.js` bundle artifacts, split `archive-host-control.mjs` and `archive-workbench-i18n.mjs` out of `conversation-archive.mjs`, aligned governance docs, and raised `.NET installer.exe` silent test timeouts to `60s` for shared Windows CI runners.
+
+---
+
+### 中文更新摘要
+
+#### 问题修复与跨平台稳定性
+- **子代理全屏窗口棱镜高光错位与同类缓存根治**：为输入区棱镜光效新增侧边栏/辅助栏/主内容区容器 `ResizeObserver` 联动失效与活跃指针轻量重校，并同步加固水晶棱镜条、平滑光标与冬季下雪装饰的容器位姿感知，彻底解决居中限宽输入框仅发生水平平移时高光整体偏移的问题。
+- **Prism Dock `language="auto"` 自动语言识别与切换热刷新（`#349`）**：修正 `language="auto"` 时被宿主固定 `<html lang="en">` 截胡导致界面始终显示英文的缺陷，改为优先读取插件覆盖语种与浏览器/系统语言；同时确保切换语种后 Home Studio 首页统计面板即时刷新（`auto` 兜底英文）。
+- **自定义 AI 中转地址不强拼 `/v1`（`#347`）**：移除思考翻译、统一 AI Profiles 与提示词增强在保存自定义地址时自动强塞 `/v1` 的逻辑，完整保留用户填写的根域名与自定义子路径（如 `/api/v3`），并保留协议与本地安全防线及 `/models` 404 只读回退探测。
+- **`v2.38.0` 紧凑输入框雪顶脊与壁纸/首页三项视觉精修（`#348`、`#350`）**：将紧凑排版下雪顶脊偏移从 `5.5px` 校准为精确整数 `4px`，贴合输入框顶边并消除双层顶角露边；解除 Studio Home 首页卡片对输入区动态毛玻璃变量的强绑定，避免宽屏裁剪拉伸；最大化右侧栏改为高不透明度背板（`0.92–0.96`）并移除切换渐变闪烁；Studio Home 首页顶部留白提升至 `68px`，防止内容被顶栏裁切。
+- **macOS 离线归档防误阻、POSIX 超时救援重启与固定侧栏避让（`#343`、PR `#344`、PR `#346`）**：离线归档退出检测自动豁免 `sidecar_sdk` 插件孤儿辅助进程（兼容引号路径与 `(Plugin)` 命名），超时或状态漂移中止后自动安全救援重启宿主，并在 Prism Dock 展示 9 语种上次归档失败原因；同时在 macOS 固定 Prism Dock 时让出右上角辅助栏开关位置，并消除全平台 Pin/Unpin 切换时的 `4px` 垂直跳动。
+
+#### 架构瘦身与工程稳态
+- **核心运行时与功能模块减负**：精简 `ui-runtime.js` 体积 `11.8 KB`（拆分复用原生图标与下雪光标逻辑）；草稿自动保存收敛为单串行写队列与完整退出排空屏障，消除清理竞态；还原遥测回退胶囊源码为清晰可读版本并去重样式常量；移除推理滑条冗余死包并修复压缩包装语法间隙；拆分离线归档控制与多语模块并合并存储守卫重复辅助函数；同步更新贡献指南、路线图与架构文档。
+- **Windows 安装器测试抗抖动加固**：放宽共享 CI 环境下 `.NET installer.exe --silent` 端到端测试等待超时至 `60s`，消除冷启动偶发超时抖动。
+
+### Acknowledgements / 社区致谢（Community Credits）
+- `@beihuNF` — macOS 固定 Prism Dock 辅助栏按钮避让、全平台固定几何对齐，以及 macOS `sidecar_sdk` 归档豁免、POSIX 救援重启与 Dock 失败摘要（`PR #344`, `PR #346` / `#343`）
+- `@palering` — 在 macOS 上精准复现并逐层定位 `sidecar_sdk` 阻塞离线归档、超时不自动重启与界面缺少失败提示的根因（`#343`）
+- `@wysxxx` — 反馈 `v2.38.0` 紧凑输入框下雪顶脊双层露边，以及 Prism Dock `language="auto"` 被宿主 `<html lang="en">` 短路的问题（`#348`, `#349`）
+- `@JonathanLJH` — 反馈自定义 AI 中转地址被强制拼接 `/v1` 导致自定义路径无法使用的问题（`#347`）
+- `@minh282906` — 反馈壁纸毛玻璃首页卡片拉伸、最大化右侧栏透底闪烁与 Studio Home 顶距裁切三项视觉缺陷（`#350`）
+
+## [1.0.9-beta.7] - 2026-12-07
+
+> **Pre-release Beta Train**: This beta release delivers four root-cause main-thread/IO relief optimizations, revamps the opt-in `Ch18` vertical tabs (`sidePanelVerticalTabs`, factory default `off`) with Chrome-aligned single-toggle UX and semantic collapsed icons, restores right-rail panel icon symmetry (`panel-right` + React icon re-hide fix), hardens offline archival & Quotas refresh, and absorbs 8 community PRs (`#329`, `#330`, `#331`, `#333`, `#336`, `#339`, `#340`, `#341`). `v1.0.8` remains the Stable `latest` release; AGY Dock `.zip` packages are published on Stable releases only.
+>
+> **预发布 Beta 班车**：本版本重点落地 4 项插件侧防卡顿治本优化，重构按需纵向标签栏（`Ch18`，出厂默认 `off` 按需开启）对齐 Chrome 单键与折叠态语义图标体验，补全右轨 `panel-right` 图标与宿主按钮 React 重绘防叠影修复，强化离线归档与配额手动刷新可靠性，并合入 8 项社区贡献 PR（`#329`、`#330`、`#331`、`#333`、`#336`、`#339`、`#340`、`#341`）。`v1.0.8` 维持正式版 `latest`，AGY Dock 官方市场 `.zip` 包仅随正式版发布。
+>
+> *3D Periodic Table Console attribution: integrated by the same author from [`RMvdesi/prism-periodic-console`](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
+
+### English Summary
+
+#### Performance & Main-Thread Relief (`B7-11`)
+- **Async Daemon Persistence & Non-Blocking Archival Loop (`B7-8`, `B7-9`, `B7-11`)**: Moved `composer-drafts` persistence and `storage-guard` / catalog-index reads off the hot synchronous path onto serialized async queues with exit flush barriers; fixed self-induced `conversations/` directory `mtime` false-positives during offline archival/relaunch; and replaced per-file `tasklist /V` (1.5s) stalls with a two-layer lockfile + settle-baseline drift guard and 500ms-throttled fast process check.
+- **Zero-Reflow Composer Typing & Stream Throttling**: Replaced `ed.innerText` reads in `vendor/composer-drafts/` with layout-free `extractBlockPlainText`, decoupled `ui-runtime` route detection from throttled streaming mutations, coalesced `host-perf-accelerator` observers onto `rAF`, separated read/write phases in `ContextGuard` and `Pulse`, and added `window.blur` dormancy to the Star Tavern 3D WebGL stage with proper wake-redraw on focus restore.
+
+#### Vertical Tabs (`Ch18`), Context Display & UI Fixes
+- **Opt-In Chrome-Style Vertical Tabs (`#324`, PR `#331`, `B7-10` / `B7-14` / `B7-15`)**: Switched `sidePanelVerticalTabs` to opt-in factory default `'off'` across schema and Windows/macOS installers; unified the rail header to a single box-free double-chevron toggle (`»` / `«`) with right-click menu auto-expand option (`180ms` hover dwell / `260ms` frosted overlay collapse); fixed collapsed `42px` pinned tabs, active hover close (`:is(> svg)` overlap), and mouse-click `keyHold` / `pointermove` reflow; and added 4 semantic collapsed subagent icons, duplicate `#1/#2` badges, 6-tier tint bars, and breathing status dots with preemption-safe role matching.
+- **Right-Rail Icon Symmetry & React Reconcile Fix (PR `#341`, `B7-15`)**: Added a dedicated `panel-right` animated icon for `toggle-aux-sidebar` so it no longer collides with internal `[| ]` Artifact drawer toggles, and re-hid native `<svg>` elements when React reconciles inner wrappers inside injected host buttons.
+- **Instant Context Switch & Accurate Model Windows (`B7-4`)**: Added shared `Symbol.for('agPrism.historyHook')` route detection, `<150ms` neutral `'—'` reset on conversation switch, monotonic `reqSeq + cid` race cancellation, explicit `[200K]`/`[1M]` model tag priority (`Claude Sonnet 4.6 [200K]` → `200K`), same-step live `cwu` updates, un-truncated `>512` summary resolution in `TrajectoryReader`, and `cid`/`navEpoch` verification before auto-`/compact`.
+- **Light Inline-Code & Pulse KPI Strip (PR `#329`, PR `#330`)**: Switched light-mode inline `code` rules to inset `box-shadow` to prevent theme-switch reflow, and converted `.pvl-kpis` to flex layout so rightmost Cache percentages never clip.
+
+#### Quotas, Usage Scoping, Storage Guard & Mascot Fixes
+- **Quotas Tab Manual Refresh Fix (`#335`)**: Fixed pre-request 60s lockout on empty/failed quota responses, stale `60s` cooldown bypass on explicit manual refresh, unverified-scope `forceRefresh` stripping, and honest `degraded`/`stale` marking on fallback snapshots.
+- **Workspace-Less Usage Scope & OS Memory Probe (PR `#336`, PR `#333`)**: Verified workspace-less local usage scoping with subagent flood protection in Home Studio, and moved macOS `vm_stat` / Linux `/proc/meminfo` `MemAvailable` probing into `sidecars/daemon/os-memory-probe.mjs` to eliminate false-positive Storage Guard Level 3 alerts.
+- **Fresh-Install Mascot Activation (`#338`, PR `#339`, PR `#340`)**: Ensured enabling the desktop mascot from a fresh install (`features.mascot: false`) restores `features.mascot: true` alongside `mascot` and `hiddenDockTabs`.
+
+---
+
+### 中文更新摘要
+
+#### 性能与防卡顿治本优化（`B7-11`）
+- **守护进程热路径异步化与 30ms 极速归档守卫（`B7-8`、`B7-9`、`B7-11`）**：将输入框草稿箱落盘与存储守卫/目录索引读取迁至带退出排空屏障的异步串行队列；修复离线归档搬运第 1 个文件刷新目录 `mtime` 触发「自己误判自己」导致中止并跳过自动重启的漏洞；消灭归档循环每步 `1.5s` 的 `tasklist /V` 阻塞，改为 0 节流锁文件 + 静置基线漂移核验与 `500ms` 轻量进程检查。
+- **零重排输入监听与流式节流解耦**：`ComposerDrafts` 彻底移除会触发强制同步布局的 `ed.innerText` 改为 `extractBlockPlainText`；`ui-runtime` 将路由秒级响应与流式低优节流拆离；`host-perf-accelerator` 合并至 `rAF`；`ContextGuard` 与 `Pulse` 完成读写分离与脏检查；酒馆 3D 画布补齐 `window.blur` 休眠与回焦重绘唤醒。
+
+#### 纵向标签栏（`Ch18`）、上下文显示与界面精修
+- **按需纵向标签栏重构与默认关闭对齐（`#324`、收编 PR `#331`、`B7-10` / `B7-14` / `B7-15`）**：全端配置与安装器将 `sidePanelVerticalTabs` 出厂默认值设为 `'off'`（按需启用）；顶栏收敛为唯一无框双折箭（`»` / `«`），悬停自动展开收归窄栏右键菜单勾选（`180ms` 驻留浮出黑曜/瓷白磨砂层、`260ms` 离场收拢）；修复折叠态置顶冲突、悬停关闭按钮叠影、鼠标点击误锁展开及 `pointermove` 同步回流；新增折叠态 4 类语义图标、撞脸 `#1/#2` 微标、6 档低饱和色条与呼吸状态点并修复子代理标题正则抢占。
+- **右轨图标区分与 React 协调重绘防叠影（收编 PR `#341`、`B7-15`）**：为 `toggle-aux-sidebar` 补齐独立右竖线 `panel-right` 图标，彻底消除与产物文档内部 `[| ]` 按钮撞脸；修复宿主按钮 React 局部协调时重新露出原 `<svg>` 的叠影问题。
+- **上下文容量秒切与模型窗口精准识别（`B7-4`）**：统一四端共享 `Symbol.for('agPrism.historyHook')` 路由钩子，切会话 `<150ms` 先清占位 `'—'` 并以单调 `reqSeq + cid` 丢弃迟到回包；修复 `[200K]`/`[1M]` 显式窗口标签优先级（如 `Claude Sonnet 4.6 [200K]` 不再误算为 `1M`）、同 step 实时 `cwu` 更新与 `>512` 摘要截断串台。
+- **浅色内联代码防抖动与 Pulse KPI 自适应（收编 PR `#329`、PR `#330`）**：浅色内联 `code` 改用内阴影 `box-shadow: inset` 消除深浅切换重排；Pulse KPI 条改为 `flex` 自适应防止右侧 Cache 指标截断。
+
+#### 配额刷新、用量统计、存储守卫与桌宠修复
+- **Quotas 配额页手动刷新修复（`#335`）**：修复空包/失败回包抢锁 60 秒、手动刷新被冷却短路拦截、`unverified` 作用域误剥 `forceRefresh` 及降级快照冒充 `live` 的问题。
+- **无工作区本地用量校验与 OS 可用内存探针（收编 PR `#336`、PR `#333`）**：修复无工作区窗口与重度 Swarm 场景下 Home Studio 用量漏计；拆分 `os-memory-probe.mjs` 读取 macOS `vm_stat` 与 Linux `MemAvailable`，消除健康机型误报存储守卫 Level 3 告警。
+- **全新安装启用桌宠恢复（`#338`、收编 PR `#339`、PR `#340`）**：修复全新安装后在 Prism Dock 启用桌宠时遗漏同步开启 `features.mascot: true` 导致桌宠不渲染的问题。
+
+### Acknowledgements / 社区致谢（Community Credits）
+- `@beihuNF` — Light inline-code shadow, Pulse KPI flex layout, OS memory probe & React icon re-hide fix (`PR #329`, `PR #330`, `PR #333`, `PR #341`)
+- `@Chil1T` — Ch18 vertical tabs collapsed pinned tabs, active hover close, auto-expand & top-cluster fixes (`PR #331`, `#324`)
+- `@Zoe-spec-max`, `@Gruu6y` — Fresh-install mascot `features.mascot` activation fix (`#338`, `PR #339`, `PR #340`)
+- `@shenjack69-hue` — Workspace-less local usage scope & subagent flood protection (`PR #336`)
+- `@WILLELLIW`, `@octpeach`, `@18678815113` — Detailed diagnostics (`#335`), macOS `beta.6` verification (`#342`), and community feedback
+
+## [1.0.9-beta.6] - 2026-12-06
+
+> **Pre-release Beta Train**: This beta release fixes critical regressions reported on `v1.0.9-beta.5` (Windows custom titlebar drag blocking, silent config export failure, and Lexical composer-drafts edge cases), integrates community UX parity for project partitions, and delivers targeted memory/GPU overhead reductions. `v1.0.8` remains the Stable `latest` release; AGY Dock `.zip` packages are published on Stable releases only.
+>
+> **预发布 Beta 班车**：本版本重点修复 `v1.0.9-beta.5` 反馈的窗口标题栏无法拖动、安全配置导出无文件落地及输入框草稿箱多处边界问题，合入社区项目分区交互对齐改进，并落地多项内存泄漏清理与宿主 GPU 空转减负优化。`v1.0.8` 维持正式版 `latest`，AGY Dock 官方市场 `.zip` 包仅随正式版发布。
+>
+> *3D Periodic Table Console attribution: integrated by the same author from [`RMvdesi/prism-periodic-console`](https://github.com/RMvdesi/prism-periodic-console) under GPL-3.0.*
+
+### English Summary
+
+#### Critical Regression Fixes
+- **Window Titlebar Drag Restored (`#323` / `#327`, PR `#325`)**: Removed `app-region: no-drag` from the Prism Dock Shadow DOM `:host`, moved it strictly onto active panels/modals/toasts, and reset `app-region: none` in closed/hidden states so Windows custom titlebars remain freely draggable.
+- **Real Safe Config Export (`#326`)**: Moved Prism Dock "Export Safe Config" to daemon-side atomic file writing (saving to `~/Downloads` with fallback to `backups/exports/`), with honest saved-path and clipboard feedback in the toast.
+- **Composer Drafts Hardening (`#260`)**: Fixed Enter-submit resurrection, multiline newline collapse on Lexical restore, `home:` → conversation redirect draft cleanup, and probabilistic deleted-draft resurrection across fast conversation switches (0ms delete dispatch, user-intent guard against false deletion on route switch, and per-scope `clientId + rev` serialized queue).
+
+#### Performance & Memory Hygiene
+- **Plugin Memory & Telemetry Relief**: Eliminated runtime memory leaks, reduced telemetry polling overhead, and added a 3-tier memory pressure indicator in the status bar.
+- **Host GPU & Media Comfort**: Quiesced redundant official winter snow/frost canvas rAF repaints on idle/background frames without breaking native visuals, and added non-destructive `decoding="async"` hinting for large static conversation images (zero `src` mutation, GIFs and stickers untouched).
+
+#### UX Parity & Security
+- **Project Partitions Parity (PR `#290`)**: Aligned partitioned project item hover affordances, context menus, and keyboard navigation with native Antigravity sidebar behavior.
+- **CodeQL Final Alert Cleared (`#84`)**: Hardened `vendor/prism-dock/dock-bridges.js` child-node type guard against `Error` values.
+
+---
+
+### 中文更新摘要
+
+#### 关键回归修复
+- **恢复窗口顶部标题栏拖动（`#323` / `#327`、收编 PR `#325`）**：移除 Prism Dock `:host` 上的 `app-region: no-drag`，仅在展开面板、弹窗与提示条生效，关闭与隐藏态重置为 `app-region: none`，彻底解决 `beta.5` 在 Windows 自定义标题栏下无法拖动窗口的问题。
+- **修复「导出安全配置」真正落地保存文件（`#326`）**：改由后台守护进程执行原子写盘（优先保存至系统 `Downloads` 目录，不可写时回退 `backups/exports/`），并在提示中如实反馈保存路径与剪贴板状态，不再静默假成功。
+- **输入框草稿箱全链路加固（`#260`）**：修复回车发送后草稿残留复活、Lexical 恢复时多行换行丢失、首页发消息跳转对话后旧草稿未清，以及删空草稿后快速切会话偶发复活的问题（删空 0ms 直发、区分用户主动删空与切会话被动清空防误删、增加按会话串行队列与跨刷新版本号防护）。
+
+#### 性能与内存减负
+- **插件内存泄漏清理与负载优化**：修复多处运行期常驻内存泄漏、降低遥测轮询负载，并新增状态栏三级内存压力水位提示。
+- **宿主 GPU 空转降载与媒体无损优化**：压制官方冬季雪花/结霜画布空闲重绘开销（冷启动实测 GPU 占用明显回落），并对对话区静态大图提供无损 `decoding="async"` 提示（零篡改图片 `src`，GIF 与贴纸完全不受影响）。
+
+#### 体验对齐与安全清零
+- **项目分区交互补齐（收编 PR `#290`）**：对齐分区内项目条目的悬停、右键菜单与键盘操作体验。
+- **CodeQL 剩余告警归零（`#84`）**：加固 `vendor/prism-dock/dock-bridges.js` 节点类型守卫，清零仓库内最后一条 Open CodeQL 告警。
+
+### Acknowledgements / 社区致谢（Community Credits）
+- `@beihuNF` — Windows titlebar drag regression fix (`PR #325`, `#323`)
+- `@orbitoo` — Project partitions hover/context-menu/keyboard parity (`PR #290`)
+- `@zzirui321-rgb`, `@neavo`, `@mlpoki`, `@Gruu6y` — Rapid `beta.5` regression reports, root-cause diagnostics, and community collaboration
+
+## [1.0.9-beta.5] - 2026-12-06
+
+> **Pre-release Beta Train (`v1.0.9-beta.5`)**: High-craft visual, UX, performance, and reliability milestone following `v1.0.9-beta.4`. Elevates **Light Crystal & Alabaster** optical surfaces and introduces the **remembered expandable 2-column Home Studio**, **300Hz host performance (`Ch26 hostPerf`) & Wallpaper Scene throttling**, **overhauled seasonal snow/mist optics**, **cross-restart composer drafts (`Ch25`)**, **Sidebar Studio Chat per-mode custom instructions**, **opt-in `batterySaver` & `Ch6 inlineDiff` toggles**, **25 security / CodeQL & atomic file-lock hardening fixes**, and **15 absorbed community PRs**. **`v1.0.8` remains the active Stable release**; this pre-release does **not** ship an AGY Dock `.zip` package (stable releases only).
+>
+> **预发布 Beta 班车（`v1.0.9-beta.5`）**：紧跟 `v1.0.9-beta.4` 的高定视觉、交互、性能与稳定性里程碑版本。重点带来**浅色水晶/雪花石材质体系精修与可记忆双栏展开 Home Studio**、**300Hz 宿主性能加速（`Ch26 hostPerf`）与场景壁纸限帧降载**、**冬季彩蛋冷霜/雾效/打字抖雪重做**、**跨重启输入框草稿保护（`Ch25`）**、**Chat 分模式自定义指令**、**按需自动省电守卫与行内对比开关**、**25 项安全/CodeQL 与原子文件锁加固**，以及 **15 项社区 PR 吸收融合**。**`v1.0.8` 仍为当前最新正式版**；按发版铁律，Beta 预发布版不构建 AGY Dock 托管 `.zip` 包。
+>
+> **Design Provenance & License Notice / 3D 元素周期表协议归属说明**：The optional 3D periodic-table keyboard mode (`periodic-keyboard-3d` DLC) originates from the author's separate design study repository **[RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console)** (`All Rights Reserved`) and is implemented and released here by the original author under `obsidian-prism`'s **GPL-3.0** license.
+> *本版可选 3D 元素周期表键盘 DLC（`periodic-keyboard-3d`）基于原作者另一仓库 [RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console)（该设计稿仓库采用 `All Rights Reserved`）视觉与交互方案在本仓库独立集成实现，并按 `obsidian-prism` 的 **GPL-3.0** 协议开源发布。*
+
+### English Summary
+
+#### Visual Craft, Home Studio & Interaction Ergonomics
+- **Expandable Two-Column Home Studio ([PR #287](https://github.com/RMvdesi/obsidian-prism/pull/287), evolved with [@SednaMi](https://github.com/SednaMi))**: Adds a remembered compact/expanded toggle (`520×466px ↔ 768×466px`) with strict `0px` vertical height parity across all 6 KPI cards, live dual-track `5h` & `weekly` quota progress pools on the right pane, and continuous 300Hz GPU prism rim refraction across the expanded outer edge.
+- **Light Crystal & Alabaster Surface Craft**: Elevates light-mode surface elevation, Prism Dock porcelain hierarchy, and daytime optical crystal dispersion on the prism rim, removes the tinted rounded box around `.pv-well` for a frameless capsule vial, and preserves light-mode voice-recording red surfaces and pill geometry ([PR #302](https://github.com/RMvdesi/obsidian-prism/pull/302) / [#301](https://github.com/RMvdesi/obsidian-prism/issues/301)).
+- **Seasonal Frost & Typing Snow-Shed**: Rescues host seasonal frost optics and snow-aware mist, and overhauls typing snow-shed into a DPR-crisp persistent particle pool triggered on every keystroke and IME commit (with full-width burst on send/clear and 0-DOM teardown).
+- **W11 Ergonomics & Deterministic Menus**: Introduces default-on **`strictInputFocus`** anti-focus-steal protection; makes **`View Usage`** and **`Orchestrator L2`** Base UI submenus close deterministically on exit while clearing hidden `pointer-events: none` / `data-base-ui-inert` locks ([PR #311](https://github.com/RMvdesi/obsidian-prism/pull/311), [PR #295](https://github.com/RMvdesi/obsidian-prism/pull/295), [#278](https://github.com/RMvdesi/obsidian-prism/issues/278)); restores native left-page wheel scrolling behind overlay Prism Dock (`composedPath` Window-safe); and upgrades desktop mascots with 2.5D directional/backlit habitat lighting plus automatic fade-and-pass-through yield over the scroll-to-bottom button ([PR #297](https://github.com/RMvdesi/obsidian-prism/pull/297)).
+
+#### New On-Demand Capabilities & Ecosystem Parity
+- **Cross-Restart Composer Drafts (`Ch25 composerDrafts`, ADR-009)**: Persists unsent composer input safely across Antigravity restarts with strict scope isolation and admitted bundle-budget gating.
+- **Chat Per-Mode Custom Instructions ([PR #320](https://github.com/RMvdesi/obsidian-prism/pull/320) / [#319](https://github.com/RMvdesi/obsidian-prism/issues/319))**: Adds independent custom instructions for Sidebar Studio Chat (`Pure` & `Spark`) with 8,000-character sanitization, per-session frozen `instructionSnapshot`, focus/IME-safe catalog refreshes, and draft retention on toggle-off or save failure.
+- **Opt-In Auto Power-Saving (`batterySaver`, [#315](https://github.com/RMvdesi/obsidian-prism/issues/315)) & `Ch6 inlineDiff` Toggle ([PR #300](https://github.com/RMvdesi/obsidian-prism/pull/300) / [#296](https://github.com/RMvdesi/obsidian-prism/issues/296))**: Adds an opt-in battery-powered automatic motion/effect throttle guard (`batterySaver`) and a standalone `inlineDiff` `on/off` switch (`0 B` when `off`) wired into Prism Dock across all 9 locales.
+- **Multi-Version 3D DLC Trust Roots & Periodic Picker Parity**: Supports multi-version trust roots (`dlc-trust-roots.cjs`) and dual-pack `dlc/manifest.json` merge/verification for `periodic-keyboard-3d`, renders `0·Ne` / `0·1H` orchestrator badges immediately on the periodic picker's first-frame stub ([#316](https://github.com/RMvdesi/obsidian-prism/issues/316)), and scopes 3D picker post-hold click suppression strictly to the trigger button ([PR #311](https://github.com/RMvdesi/obsidian-prism/pull/311)).
+
+#### 300Hz Performance Engineering (`Ch26 hostPerf`) & Wallpaper Throttling
+- **`Ch26 hostPerf` Accelerator & Main-Thread Relief**: Launches the opt-in `Ch26 hostPerf` accelerator wired in Prism Dock, eliminates idle main-thread rAF spins and empty prism rim GPU layers, reclaims parked workers, caps conversation-glow fill-rate, integrates FLIP WAAPI sidebar motion & Tailwind subject reindexing ([PR #292](https://github.com/RMvdesi/obsidian-prism/pull/292)), and throttles Antigravity's native holiday snow overlay even when `composer="off"` (`0fps` on blur, reduced cadence during streaming).
+- **WGC Scene Wallpaper Throttling & Static Shell Pre-Blur**: Enforces `targetFps` (`30/12fps`) capture/encode pacing, short GOP, sizing caps, and window-occlusion pause in `wgc-bridge`, paired with pre-blurred static shells and an `1800ms` Mica deadband to cut steady-state GPU load.
+
+#### Security, Telemetry Isolation & Community Compatibility Fixes
+- **25 Security, CodeQL & Atomic Persistence Fixes**: Resolves 25 CodeQL high/medium data & sanitization alerts across runtime, daemon, dock, and tests; normalizes trailing DNS root dots in `hostOf`; migrates `labeler.yml` from `pull_request_target` to safe `workflow_run`; and hardens atomic file writes with a serialized cross-process file lock ([PR #292](https://github.com/RMvdesi/obsidian-prism/pull/292)).
+- **Proxy Fake-IP Auto Mode & Telemetry / Localization Coexistence**: Allows domain-resolved `198.18.0.0/15` Fake-IP addresses under active TUN interfaces in auto mode without weakening SSRF checks ([#304](https://github.com/RMvdesi/obsidian-prism/issues/304)); isolates third-party CTX telemetry plugins when `telemetryModule="off"` ([#291](https://github.com/RMvdesi/obsidian-prism/issues/291)); syncs global quota state across conversation switches and refreshes stale/expired resets ([PR #314](https://github.com/RMvdesi/obsidian-prism/pull/314) / [#313](https://github.com/RMvdesi/obsidian-prism/issues/313)); and adds an attribute-conflict circuit breaker when `hostLocalization="off"` coexists with external localization extensions ([PR #307](https://github.com/RMvdesi/obsidian-prism/pull/307) / [#306](https://github.com/RMvdesi/obsidian-prism/issues/306)).
+- **Overlay, Sidebar & Prompt Enhancer Fixes**: Fixes nested sidebar double left-padding ([PR #293](https://github.com/RMvdesi/obsidian-prism/pull/293)), macOS titlebar & overlay Prism Dock `app-region: no-drag` ([PR #294](https://github.com/RMvdesi/obsidian-prism/pull/294)), scoped `.rounded-full` pill rules & non-switch overlay toggle exemptions ([PR #298](https://github.com/RMvdesi/obsidian-prism/pull/298), [PR #310](https://github.com/RMvdesi/obsidian-prism/pull/310)), and `Ch23 promptEnhancer` duplicate buttons, Lexical multiline edits, proxy Fake-IP, and console warnings ([PR #303](https://github.com/RMvdesi/obsidian-prism/pull/303)).
+
+---
+
+### 中文更新摘要
+
+#### 视觉高定、Home Studio 双栏与高频交互打磨
+- **可记忆双栏展开 Home Studio（[PR #287](https://github.com/RMvdesi/obsidian-prism/pull/287)，联合 [@SednaMi](https://github.com/SednaMi) 深化）**：新增记忆状态的紧凑/展开双形态切换（`520×466px ↔ 768×466px`），在 6 张 KPI 卡片与双栏切换间严格保持 `0px` 等高对齐，右栏集成 `5h` / `weekly` 双轨实时配额池，并让 300Hz GPU 棱镜光带连续贯穿展开态外框。
+- **浅色水晶 & 雪花石材质精修**：全面拔升浅色模式层级通透度、Prism Dock 瓷白层次与日光色散棱镜光边；移除浅色态 `.pv-well` 外部着色圆角方框还原无框悬浮小瓶；同步修复浅色模式语音录制按钮红色底色与展开胶囊尺寸（[PR #302](https://github.com/RMvdesi/obsidian-prism/pull/302) / [#301](https://github.com/RMvdesi/obsidian-prism/issues/301)）。
+- **冬季冷霜 & 打字抖雪重做**：修复原版冬季冷霜光学与雪雾层次，重构打字抖雪为 DPR 高清持久粒子池（敲键与 IME 上屏实时从雪脊弹落、发送/清空全宽爆发、落尽 0 DOM 零残留）。
+- **W11 交互四件套与确定性子菜单**：上线默认开启的 **`strictInputFocus`** 防抢焦守卫；实现 **`View Usage`** 与 **`Orchestrator L2`** 子菜单离场确定性收口并解除隐藏态 Base UI `pointer-events: none` / `data-base-ui-inert` 锁死（[PR #311](https://github.com/RMvdesi/obsidian-prism/pull/311)、[PR #295](https://github.com/RMvdesi/obsidian-prism/pull/295)、[#278](https://github.com/RMvdesi/obsidian-prism/issues/278)）；恢复覆盖态 Prism Dock 背后左侧主区原生滚轮滚动并加固 `composedPath` 非节点守卫；为像素桌宠升级 2.5D 定向/逆光边缘光效及靠近「回到底部」按钮自动半透明避让（[PR #297](https://github.com/RMvdesi/obsidian-prism/pull/297)）。
+
+#### 按需新能力与生态闭环
+- **跨重启输入框草稿保护（`Ch25 composerDrafts`，ADR-009）**：安全持久化未发送的输入草稿，跨 Antigravity 重启无损恢复，纳入作用域隔离与通道体积预算门禁。
+- **Sidebar Studio Chat 分模式自定义指令（[PR #320](https://github.com/RMvdesi/obsidian-prism/pull/320) / [#319](https://github.com/RMvdesi/obsidian-prism/issues/319)）**：为 Chat `Pure` / `Spark` 双模式提供独立开关与自定义指令（8,000 字符清洗、按会话冻结 `instructionSnapshot`、后台刷新目录不抢焦点/IME、关闭或保存失败保留草稿）。
+- **自动省电守卫（`batterySaver`，[#315](https://github.com/RMvdesi/obsidian-prism/issues/315)）与 `Ch6 inlineDiff` 独立开关（[PR #300](https://github.com/RMvdesi/obsidian-prism/pull/300) / [#296](https://github.com/RMvdesi/obsidian-prism/issues/296)）**：新增按需启用的电池供电自动降频省电守卫，以及关态 `0 B` 零注入的 `inlineDiff` 9 语 Prism Dock 开关。
+- **3D DLC 多版本信任根与周期表首帧徽标**：新增多版本 3D DLC 信任根校验（`dlc-trust-roots.cjs`）及双包 `dlc/manifest.json` 合并验证；周期表选择器首帧 stub 即刻渲染 `0·Ne` / `0·1H` Orchestrator 徽标（[#316](https://github.com/RMvdesi/obsidian-prism/issues/316)）；将 3D 周期表长按后 800ms 点击拦截精准收窄至触发按钮自身（[PR #311](https://github.com/RMvdesi/obsidian-prism/pull/311)）。
+
+#### 300Hz 性能加速（`Ch26 hostPerf`）与场景壁纸降载
+- **`Ch26 hostPerf` 加速通道与主线程减负**：上线挂载于 Prism Dock 的 `Ch26 hostPerf` 加速通道，清零闲置主线程 rAF 空转与空棱镜 GPU 图层、回收休眠 Worker、限制对话光晕填充率，整合 FLIP WAAPI 侧栏动效与宿主样式主题重索引（[PR #292](https://github.com/RMvdesi/obsidian-prism/pull/292)），并在 `composer="off"` 时照常护航降载官方下雪层（失焦 `0fps`、流式输出降频）。
+- **WGC 场景壁纸限帧与静态壳预模糊**：在 `wgc-bridge` 强制执行 `targetFps`（`30/12fps`）采集/编码节流、短 GOP、尺寸上限与窗口遮挡暂停，并落地静态壳层预模糊与 `1800ms` Mica 防抖死区，显著降低稳态 GPU 占用。
+
+#### 安全加固、遥测隔离与社区兼容修复
+- **25 项安全/CodeQL 与原子文件锁加固**：全仓清零 25 项 CodeQL 高/中危数据与净化告警、规范化 `hostOf` 尾随 DNS 根点、将 `labeler.yml` 从 `pull_request_target` 迁至安全的 `workflow_run`，并加固原子落盘与跨进程串行文件锁（[PR #292](https://github.com/RMvdesi/obsidian-prism/pull/292)）。
+- **纯 TUN Fake-IP 自动模式与第三方插件共生**：在保持 DNS/SSRF 防护前提下，允许活跃 TUN 自动模式解析 `198.18.0.0/15` 域名 Fake-IP（[#304](https://github.com/RMvdesi/obsidian-prism/issues/304)）；`telemetryModule="off"` 时彻底隔离第三方 CTX 遥测插件（[#291](https://github.com/RMvdesi/obsidian-prism/issues/291)）；修复多对话切换间全局配额同步与过期重置时间刷新（[PR #314](https://github.com/RMvdesi/obsidian-prism/pull/314) / [#313](https://github.com/RMvdesi/obsidian-prism/issues/313)）；新增 `hostLocalization="off"` 与第三方汉化插件属性冲突熔断（[PR #307](https://github.com/RMvdesi/obsidian-prism/pull/307) / [#306](https://github.com/RMvdesi/obsidian-prism/issues/306)）。
+- **浮层、侧栏与提示词增强细节修复**：修复嵌套侧栏双重左内边距（[PR #293](https://github.com/RMvdesi/obsidian-prism/pull/293)）、macOS 标题栏与覆盖态 Prism Dock `app-region: no-drag`（[PR #294](https://github.com/RMvdesi/obsidian-prism/pull/294)）、收紧模型面板 `.rounded-full` 徽章规则并豁免非 `[role="switch"]` 浮层开关与圆形图标按钮（[PR #298](https://github.com/RMvdesi/obsidian-prism/pull/298)、[PR #310](https://github.com/RMvdesi/obsidian-prism/pull/310)），以及修复 `Ch23 promptEnhancer` 重复按钮、Lexical 多行替换、代理 Fake-IP 与控制台告警（[PR #303](https://github.com/RMvdesi/obsidian-prism/pull/303)）。
+
+### Acknowledgements / 社区致谢（Community Credits）
+
+- Heartfelt thanks to every community contributor who shaped **Obsidian Prism `v1.0.9-beta.5`** (absorbed PR authors carry `Co-authored-by` attribution and are permanently credited in [`docs/CONTRIBUTORS.md`](./docs/CONTRIBUTORS.md)):
+  - **Code Contributors (15 Absorbed PRs)**: **[@beihuNF](https://github.com/beihuNF)** ([PR #293](https://github.com/RMvdesi/obsidian-prism/pull/293) · [PR #294](https://github.com/RMvdesi/obsidian-prism/pull/294) · [PR #295](https://github.com/RMvdesi/obsidian-prism/pull/295)), **[@SednaMi](https://github.com/SednaMi)** ([PR #287](https://github.com/RMvdesi/obsidian-prism/pull/287) · [PR #298](https://github.com/RMvdesi/obsidian-prism/pull/298)), **[@zzirui321-rgb](https://github.com/zzirui321-rgb)** ([PR #302](https://github.com/RMvdesi/obsidian-prism/pull/302) · [PR #314](https://github.com/RMvdesi/obsidian-prism/pull/314)), **[@Aflydream](https://github.com/Aflydream)** ([PR #292](https://github.com/RMvdesi/obsidian-prism/pull/292)), **[@gaozige81-cyber](https://github.com/gaozige81-cyber)** ([PR #297](https://github.com/RMvdesi/obsidian-prism/pull/297)), **[@KitaHare](https://github.com/KitaHare)** ([PR #300](https://github.com/RMvdesi/obsidian-prism/pull/300)), **[@Yaniuan](https://github.com/Yaniuan)** ([PR #303](https://github.com/RMvdesi/obsidian-prism/pull/303)), **[@TheSixPasserby](https://github.com/TheSixPasserby)** ([PR #307](https://github.com/RMvdesi/obsidian-prism/pull/307)), **[@WANGSHUISHUI2725](https://github.com/WANGSHUISHUI2725)** ([PR #310](https://github.com/RMvdesi/obsidian-prism/pull/310)), **[@Stellarznith](https://github.com/Stellarznith)** ([PR #311](https://github.com/RMvdesi/obsidian-prism/pull/311)), and **[@AndrewHCL-ktn](https://github.com/AndrewHCL-ktn)** ([PR #320](https://github.com/RMvdesi/obsidian-prism/pull/320)).
+
+## [1.0.9-beta.4] - 2026-12-04
+
+> **Pre-release Beta Train (`v1.0.9-beta.4`)**: Hotfix release following `v1.0.9-beta.3` that completely eliminates the model-selector outer-shell clipping regression ([#257](https://github.com/RMvdesi/obsidian-prism/issues/257)), integrates **2 community PRs** ([PR #288](https://github.com/RMvdesi/obsidian-prism/pull/288) & [PR #286](https://github.com/RMvdesi/obsidian-prism/pull/286)), fixes macOS `/var -> /private/var` symlink rejections across `net-guard.mjs` / `builders-studio.cjs`, and brings Windows / Ubuntu / macOS CI runs to full cross-platform green. **`v1.0.8` remains the active Stable release**; this pre-release does **not** ship an AGY Dock `.zip` package.
+>
+> **预发布 Beta 班车（`v1.0.9-beta.4`）**：紧跟 `v1.0.9-beta.3` 的高优热修版本。彻底根治模型选择器外层可视壳与内层滑块宽度冲突引发的向右破框回归（[#257](https://github.com/RMvdesi/obsidian-prism/issues/257)），合并 **2 项社区 PR**（[PR #288](https://github.com/RMvdesi/obsidian-prism/pull/288) 与 [PR #286](https://github.com/RMvdesi/obsidian-prism/pull/286)），修复 macOS `/var -> /private/var` 系统符号链接在 `net-guard.mjs` 与 `builders-studio.cjs` 导致的误拦截，并补齐 Windows / Ubuntu / macOS 三平台 CI 全绿兼容。**`v1.0.8` 仍为当前最新正式版**；Beta 预发布版不构建 AGY Dock 托管 `.zip` 包。
+
+### English Summary
+
+- **Fix Model Selector Outer-Shell Overflow & Tier-Switch Jitter ([#257](https://github.com/RMvdesi/obsidian-prism/issues/257))**: Resolves the conflict between the host `.agy-overlay.max-w-80` (`320px`) / `@layer utilities` `.!w-max` outer shell and the inner `478px` model-selector rule by locking `min-width === max-width === min(368px, calc(100vw - 24px)) !important` on the outer visible shell (`data-ces-panel-shell="1"`) while setting nested `[data-testid="model-selector-panel"].ces-ag-panel-enhanced` to `width: 100% !important`, achieving `0px` overflow and `0px` tier-switch jitter.
+- **Restore "View Usage" Trigger in Model Selector ([PR #288](https://github.com/RMvdesi/obsidian-prism/pull/288), thanks [@pan11123](https://github.com/pan11123))**: Prevents paired `mouseenter` / child `pointerenter` events from canceling the 300ms hover debounce on `View Usage`, emits the full `PointerEvent` + `MouseEvent` hover sequence, and flushes immediately on `pointerdown` without blocking propagation.
+- **Exempt `[role="switch"]` Toggles in `.agy-overlay` ([PR #286](https://github.com/RMvdesi/obsidian-prism/pull/286), thanks [@whitenew1610-max](https://github.com/whitenew1610-max))**: Adds `:not([role="switch"])` / `:not([role="switch"] .rounded-full)` exemptions to `.agy-overlay` button sizing and pill-badge rules in `style.css` so native overlay switches keep their original geometry (strictly `0 :has()` and 100% ASCII).
+- **Fix macOS `/var -> /private/var` System Symlink Guard (`net-guard.mjs` & `builders-studio.cjs`)**: Allows verified macOS root system symlinks (`/var -> /private/var`, `/tmp -> /private/tmp`, `/etc -> /private/etc`) during path containment and `readVerifiedPeriodic3d()` validation while still rejecting nested symlinks and hardlinks (`nlink > 1`), ensuring reliable macOS `.dmg` / DLC / config operation.
+- **Cross-Platform CI Parity & Test Stabilization**: Eliminates all 68 Node 22 `cancelledByParent` failures caused by `.unref()` on awaited short timers, forwards `platform`/`arch` through `createWgcRunner`, replaces hardcoded Windows fixture paths and string-pool-sensitive mock checks, and stabilizes runner timing checks.
+
+---
+
+### 中文更新摘要
+
+- **彻底根治模型选择器破框与切档抖动（[#257](https://github.com/RMvdesi/obsidian-prism/issues/257)）**：解决 `v1.0.9-beta.3` 中外层 `.agy-overlay.max-w-80`（`320px`）与 `@layer utilities` `.!w-max` 同内层 `478px` 规则冲突导致的滑块/对勾向右破框问题；改为同步标记外层可视壳（`data-ces-panel-shell="1"`）并施以 `368px`（窄屏自适应）数学夹逼、嵌套内层 `100%` 自适应对齐，实现四边 `0px` 穿框与全档位切换 `0px` 抖动。
+- **修复模型弹窗底部「查看用量明细 / View Usage」无法触发（[PR #288](https://github.com/RMvdesi/obsidian-prism/pull/288)，致谢 [@pan11123](https://github.com/pan11123)）**：修复 300ms 悬停防抖期间被配对 `mouseenter` 与子元素 `pointerenter` 打断的问题，补发完整指针+鼠标悬停序列并在按下时立即透传触发。
+- **豁免 `.agy-overlay` 浮层内 `[role="switch"]` 原生开关（[PR #286](https://github.com/RMvdesi/obsidian-prism/pull/286)，致谢 [@whitenew1610-max](https://github.com/whitenew1610-max)）**：在 `style.css` 浮层按钮尺寸与胶囊徽章规则中排除 `[role="switch"]` 及其子元素 `.rounded-full`，保持开关原生尺寸不受挤压。
+- **修复 macOS `/var -> /private/var` 系统符号链接误拦截（`net-guard.mjs` & `builders-studio.cjs`）**：在 `process.platform === 'darwin'` 下经 `realpathSync` 精确校验后仅放行系统根软链前缀并继续 100% 拦截任意子目录符号链接逃逸与硬链接，保障 macOS `.dmg` 与 DLC/配置读写链路稳定。
+- **三平台 CI 全绿兼容加固**：移除被 `await` 短定时器上的 `.unref()` 彻底消灭 Node 22 全部 68 处 `cancelledByParent`、修复 `createWgcRunner` 跨平台 `platform`/`arch` 透传与测试路径/池化兼容，并消除 Windows / Ubuntu / macOS CI 慢机计时抖动。
+
+### Acknowledgements / 社区致谢（Community Credits）
+
+- **Code Contributors (PRs)**: **[@pan11123](https://github.com/pan11123)** ([PR #288](https://github.com/RMvdesi/obsidian-prism/pull/288)) and **[@whitenew1610-max](https://github.com/whitenew1610-max)** ([PR #286](https://github.com/RMvdesi/obsidian-prism/pull/286)).
+- **Issue Reporters**: **[@zengas7](https://github.com/zengas7)** ([#257](https://github.com/RMvdesi/obsidian-prism/issues/257)).
+
+## [1.0.9-beta.3] - 2026-12-04
+
+> **Pre-release Beta Train (`v1.0.9-beta.3`)**: Major architectural transition release introducing the unified right-hand **Prism Dock** (`Ch20`), promoted **Wallpaper Mode** (`Ch7`) with a strict **Official DLC Paradigm** and two installable/removable DLC packs, **Antigravity `v2.37.0` / `v2.38.0`** full visual & seasonal compatibility, **6 newly integrated on-demand channels (`Ch18`/`Ch19`/`Ch22`/`Ch23`/`Ch24` + lazy `mascotBond`)**, **300Hz Class-A runtime performance engineering**, **AI thought streaming & multi-profile channel hardening**, and **35 absorbed community PRs + 22 resolved issues**. **`v1.0.8` remains the active Stable release**; this pre-release does **not** ship an AGY Dock `.zip` package (stable releases only).
+>
+> **预发布 Beta 班车（`v1.0.9-beta.3`）**：`v1.0.9` 架构转轨阶段主力大 Beta 版本。正式上线右侧统一可隐藏 **Prism Dock 工作台（`Ch20`）**、**Wallpaper 转正（`Ch7`）与混合双轨官方可安装/卸载 DLC 体系**、**Antigravity `v2.37.0` / `v2.38.0` 全方位适配**、**6 项按需通道拓展（`Ch18`/`Ch19`/`Ch22`/`Ch23`/`Ch24` 与懒加载 `mascotBond`）**、**300Hz 无损底层性能工程**、**AI 思考流式翻译与多渠道加固**，以及 **35 项社区 PR 吸收与 22 项社区反馈问题修复**。**`v1.0.8` 仍为当前最新正式版**；按发版铁律，Beta 预发布版不构建 AGY Dock 托管 `.zip` 包。
+>
+> **Design Provenance & License Notice / 3D 元素周期表协议归属说明**：The optional 3D periodic-table keyboard mode (`periodic-keyboard-3d` DLC) originates from the author's separate design study repository **[RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console)** (`All Rights Reserved`) and is implemented and released here by the original author under `obsidian-prism`'s **GPL-3.0** license.
+> *本版可选 3D 元素周期表键盘 DLC（`periodic-keyboard-3d`）基于原作者另一仓库 [RMvdesi/prism-periodic-console](https://github.com/RMvdesi/prism-periodic-console)（该设计稿仓库采用 `All Rights Reserved`）视觉与交互方案在本仓库独立集成实现，并按 `obsidian-prism` 的 **GPL-3.0** 协议开源发布。*
+
+### English Summary
+
+#### Unified Right-Hand Prism Dock (`Ch20`), Wallpaper Promotion (`Ch7`) & Official DLC System
+- **Right-Hand Prism Dock (`Ch20 prismDock`)**: Introduces a Shadow DOM unified workbench docked cleanly on the right edge (`380–560px` drag-resizable, `1–6` shortcut switching, adaptive 9-locale pill reflow, and automatic `WebContentsView` / `.agy-sheet` Flex-Yield avoidance when native browser panes open). Organizes settings into **3 core tabs** (*Appearance & Typography*, *Workspace & Efficiency*, *System & Extensions*) and **3 hideable optional modules** (*Wallpaper*, *Desktop Mascot*, *AI & Channels*) with instant toggle + 6s Undo toast, while freezing legacy `settings-panel.js` (`Ch9`) with a 9-locale migration banner.
+- **Restrained Fresh-Install Defaults (`configVersion: 2`)**: Fresh installations start with a clean, professional optical baseline (including restrained `'subtle'` `darkAura` and default-off optional channels), while existing user configurations migrate losslessly (`100%` inheritance).
+- **Promoted Wallpaper Mode (`Ch7`)**: Unifies single-slot Wallpaper Mode (local images/videos & Steam static/video/web wallpapers) directly inside Prism Dock (`Gallery | Optics | Scene` 3 flat sub-tabs), pairs persisted frame DNA with deep obsidian Mica softening, unifies topbar contrast, cleanly suppresses fullscreen home/conv ripples while wallpaper is active, and strips the heavy scene engine into a removable DLC.
+- **Strict Official DLC Paradigm (`src/dlc/dlc-paradigm.mjs`)**: Ships an orthogonal allowlisted DLC framework (`ui-addon` / `engine-dlc` / `theme`) with 1:1 ZIP integrity verification, exact SHA-256 trust roots, symmetric disk-verified uninstall, parent-module sleep linkage, offline `.zip` import, and the first **2 official DLC packs**:
+  1. `wallpaper-scene-engine`: Native Steam Wallpaper Engine scene renderer (`WGC` real-time bridge with `PrintWindow` / zero-readback `MFT`, minimize/restore deadlock fix, and automatic teardown).
+  2. `periodic-keyboard-3d`: Extracted 3D mechanical keyboard periodic model picker (`0 B` in core bundles when uninstalled; default remains the lightweight pure-DOM 2D picker).
+
+#### Antigravity `v2.37.0` / `v2.38.0` Compatibility & On-Demand Channels (`Ch18–Ch24`)
+- **Antigravity `v2.37.0` / `v2.38.0` Full Parity**: Updates centralized `src/compat/host-selectors.cjs` and `compat-v237-fixture.html` for drifted anchors (`.agy-composer-footer`, `step-plan-chip`, `side-question-toolbar-button`), retires Prism's legacy `.ag-cs-model-glyph` / `BRAND_PATHS` injection in favor of native `[data-testid="model-selector-icon"]` official colored icons (saving ~6 KB in `Ch1`), seamlessly aligns `v2.38.0` Seasonal Touches snow ridge (`translateY(5.5px)`), restores `[data-testid="holiday-frost-overlay"]` layering, unseals `.surface-composer-card` stacking when `composer="off"` ([#283](https://github.com/RMvdesi/obsidian-prism/issues/283) / [PR #284](https://github.com/RMvdesi/obsidian-prism/pull/284)), supports `[data-testid="custom-window-controls"]`, and completes `v2.38.0` `host-i18n` entries across all 9 locales.
+- **6 Newly Integrated On-Demand Modules (`0 B` when `off`)**:
+  - **Ch18 (`sidePanelVtabs`)**: Opt-in vertical tab rail for the right side panel ([PR #104](https://github.com/RMvdesi/obsidian-prism/pull/104)).
+  - **Ch19 (`customAssets`)**: Icon-safe global UI font (`uiFont`), 3-tier font cascade, searchable local font picker, native `xterm.js` `options.fontFamily` sync, and local `custom.css` hot reload ([#85](https://github.com/RMvdesi/obsidian-prism/issues/85) / [#98](https://github.com/RMvdesi/obsidian-prism/issues/98) / [PR #185](https://github.com/RMvdesi/obsidian-prism/pull/185) / [PR #209](https://github.com/RMvdesi/obsidian-prism/pull/209)).
+  - **Ch22 (`visualAccents`)**: Opt-in user message bubble optical styles (`prism` / `aura`) and dual-tone SF Symbols permission preset icons.
+  - **Ch23 (`promptEnhancer`)**: Opt-in AI prompt enhancer with input-draft protection and shared AI profile integration ([PR #118](https://github.com/RMvdesi/obsidian-prism/pull/118)).
+  - **Ch24 (`contextGuard`)**: Opt-in automatic `/compact` threshold guard, reading-viewport scroll shield, and `/clear` clean restart ([#93](https://github.com/RMvdesi/obsidian-prism/issues/93) / [PR #141](https://github.com/RMvdesi/obsidian-prism/pull/141)).
+  - **`mascotBond` (Lazy Module)**: Per-pet bond progression (`Lv.1–Lv.5`) and 18-entry Interaction Codex inside Prism Dock ([PR #204](https://github.com/RMvdesi/obsidian-prism/pull/204)).
+
+#### 300Hz Class-A Performance, AI Channels & Security Hardening
+- **300Hz Lossless Performance & Compiler Architecture**: Eliminates all `[class*=]` selectors (`8 → 0`), lazy-mounts/detaches settings CSS, enforces true `0fps` idle sleep on `conv-aura`, removes `autoscroll-viewport` `content-visibility: auto` jitter ([#264](https://github.com/RMvdesi/obsidian-prism/issues/264) / [PR #279](https://github.com/RMvdesi/obsidian-prism/pull/279)), restores `host-i18n` `DomBus` to `normal` next-frame priority ([#265](https://github.com/RMvdesi/obsidian-prism/issues/265) / [PR #280](https://github.com/RMvdesi/obsidian-prism/pull/280)), introduces shared `Deflate + BasE91` channel packing, sharded compile-cache validation, `channel-refresh-fastpath`, CDP sync batching, and codifies `ADR-008` channel budget headroom & anti-obfuscation rules.
+- **AI Thought Streaming, Multi-Profile Channels & Sidecar Proxy (`#46`)**: Adds `llm-profiles.json` (`0o600`) multi-profile management with isolated draft testing, `reasoning_effort: low` fallback for always-thinking models (e.g., `glm-5.3-flash`), Pure Chat MCP `forceAllToolsEager: true` discovery fix ([#214](https://github.com/RMvdesi/obsidian-prism/issues/214)), and transparent pure-Node Sidecar proxy routing (`proxy-fetch.mjs` / `network-proxy-store.mjs`, [#46](https://github.com/RMvdesi/obsidian-prism/issues/46)).
+- **Security, SignPath WGC & Cross-Platform Reliability**: Enforces zero-residue uninstall/purge and disable-time HTTP/WS port shutdown, hardens `CdpClient.cs` & macOS Watcher (`URLSession` reuse + `autoreleasepool` drain, [PR #259](https://github.com/RMvdesi/obsidian-prism/pull/259)), redacts daemon logs, and integrates community stability & UI fixes across telemetry (`#244`, `#249`, `#237`, `#169`, `#171`), partitions (`#223`, `#247`), caret/diff/effort/overlay (`#230`/`#231`, `#232`/`#275`, `#245`/`#272`, `#246`, `#248`, `#250`, `#251`, `#253`, `#255`/`#273`, `#256`/`#285`, `#257`/`#278`, `#258`/`#274`, `#261`/`#276`, `#262`/`#271`, `#263`, `#234`, `#241`/`#243`, `#168`, `#203`, `#208`, `#242`).
+
+---
+
+### 中文更新摘要
+
+#### 右侧统一 Prism Dock 工作台（`Ch20`）、Wallpaper 转正（`Ch7`）与双轨官方 DLC 体系
+- **右侧 Prism Dock 统一工作台（`Ch20 prismDock`）**：基于 Shadow DOM 打造右侧可拖拽调宽（`380–560px`）、支持 `1–6` 数字快切与 9 语胶囊自适应的新版设置工作台，并在原生右侧浏览器弹出时自动触发智能让位与 `.agy-sheet` Flex-Yield 收缩避让；确立 **3 常驻核心栏**（`外观与排版` / `工作台与效率` / `系统与扩展`）+ **3 可插拔独立栏目**（`壁纸工坊` / `桌面宠物` / `AI 与渠道`，停用即隐藏），配合即点即停 + 6 秒撤销 Toast；旧版 `settings-panel.js`（`Ch9`）正式冻结并挂接 9 语迁移引导。
+- **开箱专业克制（`configVersion: 2`）**：全新安装默认启用克制光学基线（含更柔和的 `'subtle'` `darkAura` 与默认关闭可选通道），老用户配置 100% 无损继承。
+- **Wallpaper 系统转正（`Ch7`）**：将单槽位壁纸模式（本地图文/视频与 Steam 静态/视频/网页）整合进工作台 `壁纸库 | 光学 | 场景属性` 3 平级子页签，落盘真实画面 DNA、深化黑曜石 Mica 柔化与顶栏对比度并在启用壁纸时洁净抑制全屏字符波纹。
+- **可安装/卸载官方 DLC 体系（`src/dlc/dlc-paradigm.mjs`）**：建立正交白名单范式、1:1 ZIP 封闭清单校验、精确 SHA-256 信任根、对称磁盘卸载确认、父模块休眠联动与离线 `.zip` 导入，并实装首批 **2 个真实官方 DLC**：
+  1. `wallpaper-scene-engine`（原生场景壁纸引擎）：包含 `WGC` 实时无遮挡桥接（支持 `PrintWindow` 与零回读 `MFT`、最小化/还原防死锁及干净卸载）。
+  2. `periodic-keyboard-3d`（3D 元素周期表键盘）：从核心包彻底剥离（未安装时核心包 `0 B` 占用），默认保持轻量纯 DOM 2D 周期表模式。
+
+#### Antigravity `v2.37.0` / `v2.38.0` 全面兼容与 `Ch18–Ch24` 按需通道拓展
+- **Antigravity `v2.37.0` / `v2.38.0` 全方位适配**：同步更新 `src/compat/host-selectors.cjs` 与 `compat-v237-fixture.html` 锚点矩阵；彻底退役旧 `.ag-cs-model-glyph` 与 `BRAND_PATHS` 切锚宿主官方彩色模型图标（`[data-testid="model-selector-icon"]`，释放 `Ch1` 约 6 KB）；无缝贴合 `v2.38.0` 冬季下雪彩蛋雪脊（`translateY(5.5px)`）、恢复 `[data-testid="holiday-frost-overlay"]` 层级并修复 `composer="off"` 时下雪层遮挡遥测卡片与像素宠物（`#283` / PR `#284`）；补齐 `[data-testid="custom-window-controls"]` 与 `v2.38.0` 9 语 `host-i18n` 词条。
+- **新增整合 6 项默认关闭按需模块（关态 `0 B` 注入）**：
+  - **`Ch18 sidePanelVtabs`**：右侧栏竖向标签轨（PR `#104`）；
+  - **`Ch19 customAssets`**：图标免疫全局 `uiFont` + 三层字体级联 + 可搜索本机字体选择器 + 原生 `xterm.js` 字体同步 + 本地 `custom.css` 热重载（`#85` / `#98` / PR `#185` / PR `#209`）；
+  - **`Ch22 visualAccents`**：用户消息气泡光学材质（`prism` / `aura`）与双色 SF Symbols 权限图标；
+  - **`Ch23 promptEnhancer`**：独立 AI 提示词增强面板与草稿保护（PR `#118`）；
+  - **`Ch24 contextGuard`**：上下文自动 `/compact` 阈值守卫、阅读视口防跳锁与 `/clear` 轻量重开（`#93` / PR `#141`）；
+  - **`mascotBond`**：桌宠 `Lv.1–Lv.5` 羁绊等级与 18 项互动图鉴（PR `#204`）。
+
+#### 300Hz 底层性能大改、AI 流式思维翻译与渠道/安全加固
+- **300Hz 无损性能优化与编译期架构升级**：全仓清零 `[class*=]` 选择器（`8 → 0`）、设置 CSS 懒挂载/卸载、`conv-aura` 严格 `0fps` 休眠、移除对话自滚动区内 `content-visibility: auto` 消除长对话抖动与切页黑闪（`#264` / PR `#279`）、恢复 `host-i18n` `normal` 下一帧优先级告别流式 180–400ms 先英后中闪烁（`#265` / PR `#280`）；落地共享 `Deflate + BasE91` 通道打包、分片编译缓存、`channel-refresh-fastpath`、CDP 批量同步与 `ADR-008` 反混淆预算规范。
+- **AI 渠道、流式思维翻译与免 TUN 代理**：落地 `llm-profiles.json`（`0o600`）多渠道与隔离验证草稿闭环、适配 `glm-5.3-flash` 等常思考模型的 `reasoning_effort: low` 流式回退、补齐 Pure Chat MCP `forceAllToolsEager: true` 工具发现（`#214`），并上线 Sidecar 纯 Node 代理栈（`proxy-fetch`，`#46`）。
+- **底部光效归真与全仓稳定性闭环（`#263` 等 22 项 Issue + 35 项 PR）**：保留 `0a0b353` 6 色无黄天鹅绒宝石光效同时修复 `0.5x` 糊点阵、Worker 闪黑、浅色 `neon` 色表与侧边问答隔离并将新装默认 `darkAura` 设为 `'subtle'`（`#263`）；同步修齐宽表格裁切（`#251`）、`16px` 侧栏紧凑字号（`#255`/`#273`）、Home Studio 正名「历史 / 含历史」（`#256`/`#285`）、模型弹窗锁宽（`#257`/`#278`）、浅色冷启动黑屏（`#258`/`#274`）、行内 Diff 文件名裁切（`#261`/`#276`）、Omni Aux 独立门户（`#262`/`#271`）、平滑光标右边界（`#232`/`#275`）、含 `+` 本地路径遥测（`#244`/`#277`）、macOS Watcher 内存/句柄泄漏（`#259`）、桌宠拖拽卡死（`#250`）、收缩悬浮胶囊错位（`#253`）、Orchestrator 偏好对齐（`#230`/`#231`）、浅色周期表 stub（`#245`/`#272`）、暖岩运行圈强调色（`#246`）、悬浮滚动条裁切（`#248`）、思考模型 TPS/TTFT 口径（`#249`）、`Ch17` 分区菜单与粘性滚动（`#223`/`#247`）、Remote SSH 韧性（`#234`）、跨分屏小瓶隔离（`#237`）、Win CP936 探针 UTF-8（`#241`/`#243`）、Side Question 词条（`#242`）、归档提醒彻底关闭（`#168`）、底栏/悬浮窗定制（`#169`/`#171`）、调试台转义（`#203`）与性能拆拣（`#208`）。
+
+### Acknowledgements / 社区致谢（Community Credits）
+
+- Heartfelt thanks to every contributor and reporter who shaped **Obsidian Prism `v1.0.9-beta.3`** (absorbed PR authors carry `Co-authored-by` attribution and are credited in [`docs/CONTRIBUTORS.md`](./docs/CONTRIBUTORS.md)):
+  - **Code Contributors (PRs)**: **[@Gruu6y](https://github.com/Gruu6y)** ([PR #204](https://github.com/RMvdesi/obsidian-prism/pull/204) · [#271](https://github.com/RMvdesi/obsidian-prism/pull/271) · [#272](https://github.com/RMvdesi/obsidian-prism/pull/272) · [#273](https://github.com/RMvdesi/obsidian-prism/pull/273) · [#274](https://github.com/RMvdesi/obsidian-prism/pull/274) · [#275](https://github.com/RMvdesi/obsidian-prism/pull/275) · [#276](https://github.com/RMvdesi/obsidian-prism/pull/276) · [#277](https://github.com/RMvdesi/obsidian-prism/pull/277) · [#278](https://github.com/RMvdesi/obsidian-prism/pull/278) · [#279](https://github.com/RMvdesi/obsidian-prism/pull/279) · [#280](https://github.com/RMvdesi/obsidian-prism/pull/280) · [#284](https://github.com/RMvdesi/obsidian-prism/pull/284)), **[@OyatsuSuki](https://github.com/OyatsuSuki)** ([PR #168](https://github.com/RMvdesi/obsidian-prism/pull/168) · [#169](https://github.com/RMvdesi/obsidian-prism/pull/169) · [#171](https://github.com/RMvdesi/obsidian-prism/pull/171) · [#203](https://github.com/RMvdesi/obsidian-prism/pull/203) · [#248](https://github.com/RMvdesi/obsidian-prism/pull/248) · [#253](https://github.com/RMvdesi/obsidian-prism/pull/253)), **[@Chil1T](https://github.com/Chil1T)** ([PR #104](https://github.com/RMvdesi/obsidian-prism/pull/104) · [#185](https://github.com/RMvdesi/obsidian-prism/pull/185)), **[@orbitoo](https://github.com/orbitoo)** ([PR #209](https://github.com/RMvdesi/obsidian-prism/pull/209) · [#247](https://github.com/RMvdesi/obsidian-prism/pull/247)), **[@Yaniuan](https://github.com/Yaniuan)** ([PR #118](https://github.com/RMvdesi/obsidian-prism/pull/118)), **[@tone-leh](https://github.com/tone-leh)** ([PR #141](https://github.com/RMvdesi/obsidian-prism/pull/141)), **[@Aflydream](https://github.com/Aflydream)** ([PR #208](https://github.com/RMvdesi/obsidian-prism/pull/208)), **[@Smoke-Holmes01](https://github.com/Smoke-Holmes01)** ([PR #223](https://github.com/RMvdesi/obsidian-prism/pull/223)), **[@Antonioxv](https://github.com/Antonioxv)** ([PR #231](https://github.com/RMvdesi/obsidian-prism/pull/231)), **[@AaronWu77](https://github.com/AaronWu77)** ([PR #237](https://github.com/RMvdesi/obsidian-prism/pull/237)), **[@changjun-zheng](https://github.com/changjun-zheng)** ([PR #241](https://github.com/RMvdesi/obsidian-prism/pull/241)), **[@quantai1314](https://github.com/quantai1314)** ([PR #242](https://github.com/RMvdesi/obsidian-prism/pull/242)), **[@ethanhe-036](https://github.com/ethanhe-036)** ([PR #246](https://github.com/RMvdesi/obsidian-prism/pull/246)), **[@weltzk325](https://github.com/weltzk325)** ([PR #249](https://github.com/RMvdesi/obsidian-prism/pull/249)), **[@mrxYan6](https://github.com/mrxYan6)** ([PR #250](https://github.com/RMvdesi/obsidian-prism/pull/250)), **[@beihuNF](https://github.com/beihuNF)** ([PR #259](https://github.com/RMvdesi/obsidian-prism/pull/259)), and **[@Laz1do](https://github.com/Laz1do)** ([PR #285](https://github.com/RMvdesi/obsidian-prism/pull/285)).
+  - **Issue Reporters & Diagnostics**: **[@xiaoqi0102](https://github.com/xiaoqi0102)** ([#46](https://github.com/RMvdesi/obsidian-prism/issues/46)), **[@alanheverton](https://github.com/alanheverton)** ([#85](https://github.com/RMvdesi/obsidian-prism/issues/85)), **[@tone-leh](https://github.com/tone-leh)** ([#93](https://github.com/RMvdesi/obsidian-prism/issues/93)), **[@neavo](https://github.com/neavo)** ([#98](https://github.com/RMvdesi/obsidian-prism/issues/98)), **[@wmy5555](https://github.com/wmy5555)** & **[@4mrco](https://github.com/4mrco)** ([#214](https://github.com/RMvdesi/obsidian-prism/issues/214)), **[@Antonioxv](https://github.com/Antonioxv)** ([#230](https://github.com/RMvdesi/obsidian-prism/issues/230)), **[@AndrewHCL-ktn](https://github.com/AndrewHCL-ktn)** ([#232](https://github.com/RMvdesi/obsidian-prism/issues/232)), **[@LendLord](https://github.com/LendLord)** ([#234](https://github.com/RMvdesi/obsidian-prism/issues/234)), **[@changjun-zheng](https://github.com/changjun-zheng)** ([#243](https://github.com/RMvdesi/obsidian-prism/issues/243)), **[@weltzk325](https://github.com/weltzk325)** ([#244](https://github.com/RMvdesi/obsidian-prism/issues/244)), **[@KitaHare](https://github.com/KitaHare)** ([#245](https://github.com/RMvdesi/obsidian-prism/issues/245)), **[@aethomancyccc](https://github.com/aethomancyccc)** ([#251](https://github.com/RMvdesi/obsidian-prism/issues/251)), **[@xiaonn232](https://github.com/xiaonn232)** ([#255](https://github.com/RMvdesi/obsidian-prism/issues/255)), **[@WilliamK7](https://github.com/WilliamK7)** ([#256](https://github.com/RMvdesi/obsidian-prism/issues/256)), **[@zengas7](https://github.com/zengas7)** ([#257](https://github.com/RMvdesi/obsidian-prism/issues/257)), **[@Asaka-RUM](https://github.com/Asaka-RUM)** ([#258](https://github.com/RMvdesi/obsidian-prism/issues/258) · [#261](https://github.com/RMvdesi/obsidian-prism/issues/261)), **[@ouztunga](https://github.com/ouztunga)** ([#262](https://github.com/RMvdesi/obsidian-prism/issues/262)), **[@Alexa-Lin](https://github.com/Alexa-Lin)** ([#263](https://github.com/RMvdesi/obsidian-prism/issues/263) · [#264](https://github.com/RMvdesi/obsidian-prism/issues/264) · [#265](https://github.com/RMvdesi/obsidian-prism/issues/265)), and **[@wysxxx](https://github.com/wysxxx)** ([#283](https://github.com/RMvdesi/obsidian-prism/issues/283)).
+
 ## [1.0.9-beta.2] - 2026-12-01
 
 ### English Summary

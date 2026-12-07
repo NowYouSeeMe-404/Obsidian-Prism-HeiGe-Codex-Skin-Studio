@@ -36,27 +36,28 @@ function normalizeServiceLocale(raw, fallback = 'en') {
 }
 
 function detectSystemServiceLocale(opts = {}) {
+  const normalize = typeof opts?.normalizeFn === 'function' ? opts.normalizeFn : normalizeServiceLocale;
   const env = opts && opts.env && typeof opts.env === 'object' ? opts.env : process.env;
   if (typeof opts?.systemLocale === 'string' && opts.systemLocale.trim()) {
-    return normalizeServiceLocale(opts.systemLocale, opts.fallback ?? 'en');
+    return normalize(opts.systemLocale, opts.fallback ?? 'en');
   }
   const envKeys = ['AG_PRISM_LANG', 'AG_PRISM_UI_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG'];
   for (let i = 0; i < envKeys.length; i += 1) {
     const val = String((env && env[envKeys[i]]) || '').trim();
     if (!val || /^(?:c|posix)(?:[.@]|$)/i.test(val)) continue;
-    const norm = normalizeServiceLocale(val, '');
+    const norm = normalize(val, '');
     if (norm) return norm;
   }
   if (opts?.skipIntl !== true) {
     try {
       const intlLoc = Intl.DateTimeFormat().resolvedOptions().locale || '';
       if (intlLoc) {
-        const norm = normalizeServiceLocale(intlLoc, '');
+        const norm = normalize(intlLoc, '');
         if (norm) return norm;
       }
     } catch {}
   }
-  return normalizeServiceLocale(opts?.fallback || 'en', 'en');
+  return normalize(opts?.fallback || 'en', 'en');
 }
 
 function readCandidateString(val) {

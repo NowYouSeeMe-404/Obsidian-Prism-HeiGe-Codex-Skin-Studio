@@ -710,7 +710,7 @@ test('wallpaper-service: atomic config persistence, lazy 127.0.0.1 HTTP 206 Rang
     assert.equal(saved.ok, true);
     assert.equal(saved.serverRunning, true);
     assert.equal(svc.isEnabledSync(), true);
-    assert.equal(saved.config.opacity, 0.85);
+    assert.equal(saved.config.opacity, 0.95);
     assert.equal(saved.config.blurPx, 24);
     assert.equal(saved.config.dimOverlay, 0);
     assert.equal(saved.config.fit, 'contain');
@@ -1013,107 +1013,108 @@ test('wallpaper-client.js: 0 innerHTML, 0 :has(), balanced CSS, Browser Hole avo
   };
 
   const client = wallpaperClientMod.createWallpaperClient({ window: env.sandbox, document: env.doc });
+  try {
+    // Disabled state -> zero wallpaper root, zero html[data-ag-prism-wallpaper]
+    assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), null);
 
-  // Disabled state -> zero wallpaper root, zero html[data-ag-prism-wallpaper]
-  assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), null);
+    // 1) Activate video wallpaper -> inserted beneath host content with 5+1 anti-translation attrs
+    client.applyConfig({
+      enabled: true,
+      mediaPath: 'C:/wall/demo.mp4',
+      mediaType: 'video',
+      mediaUrl: 'http://127.0.0.1:45555/wallpaper/abc/1',
+      opacity: 0.4,
+      blurPx: 6,
+      dimOverlay: 0.5,
+      fit: 'cover',
+      pauseOnBlur: true,
+      rev: 1,
+      serverRunning: true,
+    });
 
-  // 1) Activate video wallpaper -> inserted beneath host content with 5+1 anti-translation attrs
-  client.applyConfig({
-    enabled: true,
-    mediaPath: 'C:/wall/demo.mp4',
-    mediaType: 'video',
-    mediaUrl: 'http://127.0.0.1:45555/wallpaper/abc/1',
-    opacity: 0.4,
-    blurPx: 6,
-    dimOverlay: 0.5,
-    fit: 'cover',
-    pauseOnBlur: true,
-    rev: 1,
-    serverRunning: true,
-  });
+    const wpRoot = env.doc.getElementById('ag-prism-wallpaper-root');
+    assert.ok(wpRoot, 'Wallpaper root must be mounted when enabled');
+    assert.equal(env.body.children[0], wpRoot, 'Wallpaper root must be first child at bottom of document.body');
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), 'on');
+    for (const [k, v] of NO_TR_ATTRS) {
+      assert.equal(wpRoot.getAttribute(k), v, `#ag-prism-wallpaper-root must stamp ${k}="${v}"`);
+    }
 
-  const wpRoot = env.doc.getElementById('ag-prism-wallpaper-root');
-  assert.ok(wpRoot, 'Wallpaper root must be mounted when enabled');
-  assert.equal(env.body.children[0], wpRoot, 'Wallpaper root must be first child at bottom of document.body');
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper'), 'on');
-  for (const [k, v] of NO_TR_ATTRS) {
-    assert.equal(wpRoot.getAttribute(k), v, `#ag-prism-wallpaper-root must stamp ${k}="${v}"`);
+    const videoEl = wpRoot.querySelector('video');
+    assert.ok(videoEl, 'Must render <video> for video wallpaper');
+    assert.equal(videoEl.muted, true);
+    assert.equal(videoEl.loop, true);
+    assert.equal(videoEl.playsInline, true);
+    assert.equal(videoEl.getAttribute('preload'), 'auto');
+    assert.equal(videoEl.paused, false, 'Video should play while visible/focused/home/motion-on');
+
+    // 2) 0fps sleep triggers: document.hidden, win-blur, chat mode, motion=off, browser hole
+    env.doc.hidden = true;
+    env.doc.dispatchEvent('visibilitychange');
+    assert.equal(videoEl.paused, true, 'Video must pause on document.hidden');
+    env.doc.hidden = false;
+    env.doc.dispatchEvent('visibilitychange');
+    assert.equal(videoEl.paused, false, 'Video must resume when document becomes visible');
+
+    env.html.setAttribute('data-ag-cs-win-blur', '1');
+    assert.equal(videoEl.paused, true, 'Video must pause on html[data-ag-cs-win-blur="1"]');
+    env.html.removeAttribute('data-ag-cs-win-blur');
+    assert.equal(videoEl.paused, false, 'Video must resume when win-blur clears');
+
+    env.html.setAttribute('data-ag-prism-mode', 'chat');
+    assert.equal(videoEl.paused, true, 'Video must pause in chat mode');
+    env.html.setAttribute('data-ag-prism-mode', 'home');
+    assert.equal(videoEl.paused, false, 'Video must resume leaving chat mode');
+
+    env.html.setAttribute('data-ag-cs-motion', 'off');
+    assert.equal(videoEl.paused, true, 'Video must pause on motion=off');
+    env.html.setAttribute('data-ag-cs-motion', 'ultra');
+    assert.equal(videoEl.paused, false, 'Video must resume when motion re-enabled');
+
+    // 3) Browser Hole avoidance (main + drawer)
+    env.body.setAttribute('data-has-browser-hole', 'true');
+    assert.equal(wpRoot.hidden, true);
+    assert.equal(env.html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
+    assert.equal(videoEl.paused, true, 'Video must pause during browser hole');
+    env.body.removeAttribute('data-has-browser-hole');
+    assert.equal(wpRoot.hidden, false);
+    assert.equal(videoEl.paused, false);
+
+    env.body.setAttribute('data-has-drawer-browser-hole', 'true');
+    assert.equal(wpRoot.hidden, true);
+    assert.equal(videoEl.paused, true);
+    env.body.removeAttribute('data-has-drawer-browser-hole');
+    assert.equal(wpRoot.hidden, false);
+
+    // 4) Switch to static image -> old video must be properly released (pause -> removeAttribute('src') -> load)
+    const prevVideoOps = videoEl._ops;
+    client.applyConfig({
+      enabled: true,
+      mediaPath: 'C:/wall/photo.png',
+      mediaType: 'image',
+      mediaUrl: 'http://127.0.0.1:45555/wallpaper/def/2',
+      rev: 2,
+      serverRunning: true,
+    });
+    const pauseIdx = prevVideoOps.lastIndexOf('pause');
+    const rmSrcIdx = prevVideoOps.lastIndexOf('removeAttribute:src');
+    const loadIdx = prevVideoOps.lastIndexOf('load');
+    assert.ok(pauseIdx >= 0 && rmSrcIdx > pauseIdx && loadIdx > rmSrcIdx, 'Video teardown must call pause -> removeAttribute(src) -> load');
+
+    // 5) CSP <img> onerror triggers single get-media-blob -> Blob ObjectURL fallback
+    const imgEl = wpRoot.querySelector('img');
+    assert.ok(imgEl, 'Must render <img> for image wallpaper');
+    imgEl.dispatchEvent('error');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(blobCalls, 1);
+    assert.equal(env.createdUrls.length, 1);
+    assert.equal(imgEl.src, env.createdUrls[0].url);
+    assert.equal(client.getState().renderMode, 'blob-fallback');
+  } finally {
+    // 6) destroy() revokes ObjectURL, removes DOM + <style> + html attr + CSS vars + listeners
+    client.destroy();
   }
-
-  const videoEl = wpRoot.querySelector('video');
-  assert.ok(videoEl, 'Must render <video> for video wallpaper');
-  assert.equal(videoEl.muted, true);
-  assert.equal(videoEl.loop, true);
-  assert.equal(videoEl.playsInline, true);
-  assert.equal(videoEl.getAttribute('preload'), 'metadata');
-  assert.equal(videoEl.paused, false, 'Video should play while visible/focused/home/motion-on');
-
-  // 2) 0fps sleep triggers: document.hidden, win-blur, chat mode, motion=off, browser hole
-  env.doc.hidden = true;
-  env.doc.dispatchEvent('visibilitychange');
-  assert.equal(videoEl.paused, true, 'Video must pause on document.hidden');
-  env.doc.hidden = false;
-  env.doc.dispatchEvent('visibilitychange');
-  assert.equal(videoEl.paused, false, 'Video must resume when document becomes visible');
-
-  env.html.setAttribute('data-ag-cs-win-blur', '1');
-  assert.equal(videoEl.paused, true, 'Video must pause on html[data-ag-cs-win-blur="1"]');
-  env.html.removeAttribute('data-ag-cs-win-blur');
-  assert.equal(videoEl.paused, false, 'Video must resume when win-blur clears');
-
-  env.html.setAttribute('data-ag-prism-mode', 'chat');
-  assert.equal(videoEl.paused, true, 'Video must pause in chat mode');
-  env.html.setAttribute('data-ag-prism-mode', 'home');
-  assert.equal(videoEl.paused, false, 'Video must resume leaving chat mode');
-
-  env.html.setAttribute('data-ag-cs-motion', 'off');
-  assert.equal(videoEl.paused, true, 'Video must pause on motion=off');
-  env.html.setAttribute('data-ag-cs-motion', 'ultra');
-  assert.equal(videoEl.paused, false, 'Video must resume when motion re-enabled');
-
-  // 3) Browser Hole avoidance (main + drawer)
-  env.body.setAttribute('data-has-browser-hole', 'true');
-  assert.equal(wpRoot.hidden, true);
-  assert.equal(env.html.getAttribute('data-ag-prism-wallpaper-hole'), '1');
-  assert.equal(videoEl.paused, true, 'Video must pause during browser hole');
-  env.body.removeAttribute('data-has-browser-hole');
-  assert.equal(wpRoot.hidden, false);
-  assert.equal(videoEl.paused, false);
-
-  env.body.setAttribute('data-has-drawer-browser-hole', 'true');
-  assert.equal(wpRoot.hidden, true);
-  assert.equal(videoEl.paused, true);
-  env.body.removeAttribute('data-has-drawer-browser-hole');
-  assert.equal(wpRoot.hidden, false);
-
-  // 4) Switch to static image -> old video must be properly released (pause -> removeAttribute('src') -> load)
-  const prevVideoOps = videoEl._ops;
-  client.applyConfig({
-    enabled: true,
-    mediaPath: 'C:/wall/photo.png',
-    mediaType: 'image',
-    mediaUrl: 'http://127.0.0.1:45555/wallpaper/def/2',
-    rev: 2,
-    serverRunning: true,
-  });
-  const pauseIdx = prevVideoOps.lastIndexOf('pause');
-  const rmSrcIdx = prevVideoOps.lastIndexOf('removeAttribute:src');
-  const loadIdx = prevVideoOps.lastIndexOf('load');
-  assert.ok(pauseIdx >= 0 && rmSrcIdx > pauseIdx && loadIdx > rmSrcIdx, 'Video teardown must call pause -> removeAttribute(src) -> load');
-
-  // 5) CSP <img> onerror triggers single get-media-blob -> Blob ObjectURL fallback
-  const imgEl = wpRoot.querySelector('img');
-  assert.ok(imgEl, 'Must render <img> for image wallpaper');
-  imgEl.dispatchEvent('error');
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(blobCalls, 1);
-  assert.equal(env.createdUrls.length, 1);
-  assert.equal(imgEl.src, env.createdUrls[0].url);
-  assert.equal(client.getState().renderMode, 'blob-fallback');
-
-  // 6) destroy() revokes ObjectURL, removes DOM + <style> + html attr + CSS vars + listeners
-  client.destroy();
   assert.deepEqual(env.revokedUrls, [env.createdUrls[0].url], 'destroy() must revoke active ObjectURL');
   assert.equal(env.doc.getElementById('ag-prism-wallpaper-root'), null);
   assert.equal(env.doc.getElementById('ag-prism-wallpaper-css'), null);
@@ -1773,7 +1774,7 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   assert.equal(css.includes(':has('), false, 'WALLPAPER_CSS must contain 0 :has()');
   assert.equal(checkBalancedBraces(css), true, 'WALLPAPER_CSS must have balanced braces');
   assert.match(css, /#ag-prism-wallpaper-root\{[^}]*z-index:-1;[^}]*background:var\(--body-background,var\(--background,#0B0B0E\)\)/);
-  assert.ok(css.includes('>body:not([data-has-browser-hole="true"])'), 'Must make body background transparent when wallpaper is on');
+  assert.match(css, /html(?:\[data-ag-wp-live\])+>body\{background-color:transparent !important;/, 'Must make body background transparent when wallpaper is live');
   assert.ok(css.includes('[data-main-content-body]'), 'Must include [data-main-content-body] translucency for palette="host"');
   assert.ok(css.includes('aside,[data-testid="sidebar-split"]>div:first-child'), 'Must include sidebar translucency');
   assert.ok(css.includes('[data-testid="conversation-view"]::before{display:none !important;'), 'Must hide opaque top fade seam on conversation-view');
@@ -1946,47 +1947,73 @@ test('Issue #59 regression: WALLPAPER_CSS penetrates v2.34+ inset-shell, sheet, 
   const codeWithoutComments = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '');
   assert.equal(/\binnerHTML\b/.test(codeWithoutComments), false, 'wallpaper-client.js must contain 0 innerHTML usage');
 
-  // Dark + light outer shell & sheet containers must be transparent (no outer color-mix stacking)
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent !important;background-color:transparent !important;}'
-    ),
-    'Dark outer shell/inset-shell/sheet/home-sheet/main-content-body must be transparent with Browser Hole avoidance'
+  // Unified dark cinema outer shell & sheet containers must be transparent under concise html[data-ag-wp-live] gate (no outer color-mix stacking)
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ :is\(\.agy-shell,\.agy-inset-shell,\.agy-sheet,\[data-ag-cs-home-sheet="1"\],\[data-main-content-body\]\)\{background:transparent !important;\}/,
+    'Outer shell/inset-shell/sheet/home-sheet/main-content-body must be transparent under html[data-ag-wp-live]'
   );
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"][data-ag-cs-theme="light"]:not([data-ag-prism-wallpaper-hole="1"]) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])'
-    ),
-    'Light mode [data-ag-cs-theme="light"] must also clear .agy-inset-shell and .agy-sheet backgrounds'
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ :is\(\.agy-shell,\.agy-inset-shell,\.agy-sheet,\[data-main-content-body\],\[data-testid="sidebar-split"\],\[data-testid="sidebar-split"\]>div:first-child\)\{background-color:transparent !important;background-image:none !important;/,
+    'Outer shell/sheet/sidebar-split must clear background-color & background-image under html[data-ag-wp-live]'
   );
-  assert.ok(
-    css.includes(
-      'body:is(.theme-light,.light-theme,.light) :is(.agy-shell,.agy-inset-shell,.agy-sheet,[data-ag-cs-home-sheet="1"],[data-main-content-body]):not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background:transparent !important;background-color:transparent !important;}'
-    ),
-    'Light mode body class fallback must also clear .agy-inset-shell and .agy-sheet backgrounds'
+  assert.match(
+    css,
+    /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])*:not\(\[data-ag-prism-wp-stage\]\) :is\(aside,\[data-testid="sidebar-split"\]>div:first-child,\.agy-shell \.bg-sidebar\)/,
+    'Dark mode html[data-ag-wp-live="dark"] must style sidebar translucency including .agy-shell .bg-sidebar'
   );
+  assert.equal(css.includes('data-ag-wp-live="light"'), false, 'Unified dark cinema stage must not emit obsolete data-ag-wp-live="light" rules');
 
-  // Nested two-layer flex-1 containers inside .agy-sheet must be transparent with Browser Hole avoidance
-  assert.ok(
-    css.includes(
-      'html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .agy-sheet:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])>div.flex-1.min-h-0.flex.flex-col,html[data-ag-prism-wallpaper="on"]:not([data-ag-prism-wallpaper-hole="1"]) .agy-sheet:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"])>div.flex-1.min-h-0.flex.flex-col>div.flex-1.min-w-0.h-full{background:transparent !important;background-color:transparent !important;}'
-    ),
+  // Nested two-layer flex-1 containers inside .agy-sheet must be transparent under html[data-ag-wp-live]
+  assert.match(
+    css,
+    /html(?:\[data-ag-wp-live\])+ \.agy-sheet>div\.flex-1\.min-h-0\.flex\.flex-col,html(?:\[data-ag-wp-live\])+ \.agy-sheet>div\.flex-1\.min-h-0\.flex\.flex-col>div\.flex-1\.min-w-0\.h-full\{background:transparent !important;\}/,
     'Nested .agy-sheet > div.flex-1.min-h-0.flex.flex-col and > div.flex-1.min-w-0.h-full must be transparent'
   );
 
-  // Sidebar rule keeps existing substring order and appends .agy-shell .bg-sidebar in both dark and light rules
+  // Sidebar rule keeps existing substring order and appends .agy-shell .bg-sidebar in unified dark rule
   const sidebarMatches = css.match(/:is\(aside,\[data-testid="sidebar-split"\]>div:first-child,\.agy-shell \.bg-sidebar\)/g) || [];
-  assert.equal(sidebarMatches.length, 3, 'Dark + 2 light sidebar selectors must all include .agy-shell .bg-sidebar after existing order');
+  assert.equal(sidebarMatches.length, 1, 'Unified dark html[data-ag-wp-live="dark"] sidebar selector must include .agy-shell .bg-sidebar after existing order');
 
-  // Tuned conversation seat scrims (dark default ~52%, light default ~66%, customizable via --ag-prism-wp-conv-scrim)
-  assert.ok(
-    css.includes('[data-ag-cs-conv-seat="1"]:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background-color:color-mix(in srgb,var(--background,#0B0B0E) var(--ag-prism-wp-conv-scrim,52%),transparent) !important;}'),
+  // Tuned dark conversation seat scrim (default ~52%, customizable via --ag-prism-wp-conv-scrim)
+  assert.match(
+    css,
+    /html\[data-ag-wp-live="dark"\](?:\[data-ag-wp-live\])*:not\(\[data-ag-prism-wp-stage\]\) \[data-ag-cs-conv-seat="1"\]\{background-color:color-mix\(in srgb,var\(--background,#0B0B0E\) var\(--ag-prism-wp-conv-scrim,52%\),transparent\) !important;\}/,
     'Dark conv-seat scrim should default to 52% color-mix and honor --ag-prism-wp-conv-scrim'
   );
-  assert.ok(
-    css.includes('[data-ag-cs-conv-seat="1"]:not([data-has-browser-hole="true"]):not([data-has-drawer-browser-hole="true"]){background-color:color-mix(in srgb,var(--background,#F4F7FB) var(--ag-prism-wp-conv-scrim,66%),transparent) !important;}'),
-    'Light conv-seat scrim should default to 66% color-mix and honor --ag-prism-wp-conv-scrim'
-  );
+
+  // Runtime airtight Browser Hole avoidance: syncHoleAvoidance removes data-ag-wp-live on browser/drawer hole and restores it when cleared
+  const holeEnv = createDomSandbox();
+  const holeClient = wallpaperClientMod.createWallpaperClient({ window: holeEnv.sandbox, document: holeEnv.doc });
+  holeClient.applyConfig({
+    ...DEFAULT_WALLPAPER_CONFIG,
+    enabled: true,
+    mediaPath: 'C:/wall/hole-check.png',
+    mediaType: 'image',
+    mediaUrl: 'http://127.0.0.1:45556/wallpaper/hole/1',
+    rev: 1,
+    serverRunning: true,
+  });
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Active dark wallpaper must set data-ag-wp-live="dark"');
+
+  holeEnv.body.setAttribute('data-has-browser-hole', 'true');
+  assert.equal(holeEnv.html.getAttribute('data-ag-prism-wallpaper-hole'), '1', 'Browser hole must set data-ag-prism-wallpaper-hole="1"');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'syncHoleAvoidance must remove data-ag-wp-live on browser hole');
+
+  holeEnv.body.removeAttribute('data-has-browser-hole');
+  assert.equal(holeEnv.html.getAttribute('data-ag-prism-wallpaper-hole'), null);
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Clearing browser hole must restore data-ag-wp-live="dark"');
+
+  holeEnv.html.setAttribute('data-ag-cs-theme', 'light');
+  holeClient.previewVisualVars({});
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Unified dark cinema stage keeps data-ag-wp-live="dark" even if host theme attr is light');
+  holeEnv.body.setAttribute('data-has-drawer-browser-hole', 'true');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'syncHoleAvoidance must remove data-ag-wp-live on drawer browser hole');
+  holeEnv.body.removeAttribute('data-has-drawer-browser-hole');
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), 'dark', 'Clearing drawer browser hole must restore data-ag-wp-live="dark"');
+  holeClient.destroy();
+  assert.equal(holeEnv.html.getAttribute('data-ag-wp-live'), null, 'destroy() must remove data-ag-wp-live');
 });
 
 test('PR #128 regression: wallpaper settings slider grid spacing, min-width:0 & monospace value pill badge', () => {

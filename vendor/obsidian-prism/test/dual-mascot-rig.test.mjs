@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -1093,12 +1096,12 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
       const q = rafQueue.splice(0);
       for (const fn of q) fn(performance.now());
     };
+    let fakeNow = performance.now();
     const flushBallistic = async (steps = 90) => {
-      let now = performance.now();
       for (let i = 0; i < steps && rafQueue.length > 0; i++) {
-        now += 16.7;
+        fakeNow += 16.7;
         const q = rafQueue.splice(0);
-        for (const fn of q) fn(now);
+        for (const fn of q) fn(fakeNow);
       }
     };
     const waitRebound = async (pred, maxMs = 1200) => {
@@ -2406,11 +2409,11 @@ test('Octopath HD-2D 16:9 Mascot Casting Stage sub-panel: Ch9 fallback when masc
   const prevDoc = globalThis.document;
   const prevArt = globalThis.__agPrismMascotArt;
   const prevRig = globalThis.__agDualMascotRig;
-  const prevGl = globalThis.__agOctopathStageWebGL;
+  const prevGl = globalThis.__agStarTavernStageWebGL;
   delete globalThis.__agPrismMascotArt;
   delete globalThis.__agDualMascotRig;
   // Mount WebGL2 engine module into globalThis to verify strict Mock 2D Canvas rejection -> graceful 2.5D fallback
-  globalThis.__agOctopathStageWebGL = require('../vendor/clawd-mascot/octopath-stage-webgl.js');
+  globalThis.__agStarTavernStageWebGL = require('../vendor/clawd-mascot/octopath-stage-webgl.js');
   globalThis.document = doc;
   try {
     sp.mountOrSyncSettingsSection({
@@ -2565,8 +2568,8 @@ test('Octopath HD-2D 16:9 Mascot Casting Stage sub-panel: Ch9 fallback when masc
     else globalThis.__agPrismMascotArt = prevArt;
     if (prevRig === undefined) delete globalThis.__agDualMascotRig;
     else globalThis.__agDualMascotRig = prevRig;
-    if (prevGl === undefined) delete globalThis.__agOctopathStageWebGL;
-    else globalThis.__agOctopathStageWebGL = prevGl;
+    if (prevGl === undefined) delete globalThis.__agStarTavernStageWebGL;
+    else globalThis.__agStarTavernStageWebGL = prevGl;
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
   }
@@ -2730,11 +2733,11 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
   const path = require('node:path');
   const atlasFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'vendor', 'clawd-mascot', 'tavern-atlas-data.js');
   if (fs.existsSync(atlasFile)) {
-    const prevAtlas = globalThis.__agOctopathTavernAtlas;
+    const prevAtlas = globalThis.__agStarTavernAtlas;
     const prevImg = globalThis.Image;
     try {
       const atlas = require(atlasFile);
-      globalThis.__agOctopathTavernAtlas = atlas;
+      globalThis.__agStarTavernAtlas = atlas;
       globalThis.Image = class MockImage {
         set src(val) {
           this._src = val;
@@ -2747,8 +2750,8 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
       assert.equal(okAtlas, true);
       assert.deepEqual(inst.getStats().atlasLoaded, { wall: true, floor: true, props: true }, 'External tavern-atlas-data.js must hot-swap all 3 textures');
     } finally {
-      if (prevAtlas === undefined) delete globalThis.__agOctopathTavernAtlas;
-      else globalThis.__agOctopathTavernAtlas = prevAtlas;
+      if (prevAtlas === undefined) delete globalThis.__agStarTavernAtlas;
+      else globalThis.__agStarTavernAtlas = prevAtlas;
       if (prevImg === undefined) delete globalThis.Image;
       else globalThis.Image = prevImg;
     }
@@ -2765,8 +2768,9 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
 
   // Channel 9 expression embeds WebGL2 stage module and SETTINGS_REMOVE_EXPRESSION cleans globals
   const ch9Expr = cdp.buildSettingsChannelExpression();
-  assert.ok(ch9Expr.includes('__agOctopathStageWebGL'), 'Channel 9 must bundle octopath-stage-webgl.js');
-  assert.ok(cdp.SETTINGS_REMOVE_EXPRESSION.includes('__agOctopathStageWebGL'), 'SETTINGS_REMOVE_EXPRESSION must clean WebGL global');
+  assert.ok(ch9Expr.includes('__agStarTavernStageWebGL'), 'Channel 9 must bundle stage WebGL module');
+  assert.ok(!ch9Expr.includes('__agOctopathStageWebGL'), 'Channel 9 must not emit legacy symbol');
+  assert.ok(cdp.SETTINGS_REMOVE_EXPRESSION.includes('__agStarTavernStageWebGL'), 'SETTINGS_REMOVE_EXPRESSION must clean WebGL global');
 });
 
 test('Mascot Casting Stage under prefers-reduced-motion: detaching dialog immediately reclaims 0x0 VRAM and unbinds document listeners + MutationObserver', () => {
@@ -3652,5 +3656,650 @@ test('MRI Top 5: focused quiet-idle prunes redundant skeletal/lighting evals (ev
     assert.equal(sGrumpy.lastInteraction.type, 'sleepWakeGrumpy');
   } finally {
     h.stage.dispose();
+  }
+});
+
+function createBoundaryDragHarness(opts = {}) {
+  const winEntries = [];
+  const docListeners = new Map();
+  const rootAttrs = new Map();
+  const isCapture = (opt) => (typeof opt === 'boolean' ? opt : Boolean(opt && opt.capture));
+  const mockWin = {
+    devicePixelRatio: 1,
+    matchMedia: () => ({ matches: false }),
+    addEventListener(type, fn, opt) {
+      const cap = isCapture(opt);
+      if (!winEntries.some((x) => x.type === type && x.fn === fn && x.cap === cap)) {
+        winEntries.push({ type, fn, cap });
+      }
+    },
+    removeEventListener(type, fn, opt) {
+      const cap = isCapture(opt);
+      const idx = winEntries.findIndex((x) => x.type === type && x.fn === fn && x.cap === cap);
+      if (idx >= 0) winEntries.splice(idx, 1);
+    },
+    countListeners(type, cap = true) {
+      return winEntries.filter((x) => x.type === type && x.cap === cap).length;
+    },
+    dispatch(type, evt = {}) {
+      const payload = { type, preventDefault() {}, stopPropagation() {}, ...evt };
+      for (const entry of [...winEntries]) {
+        if (entry.type === type) entry.fn(payload);
+      }
+      return payload;
+    },
+  };
+  const makeNode = (tag) => {
+    const listeners = new Map();
+    const attrs = new Map();
+    const children = [];
+    const captures = { set: [], release: [], syncLostOnRelease: false };
+    const node = {
+      tagName: tag.toUpperCase(),
+      ownerDocument: null,
+      clientWidth: 720,
+      width: 96,
+      height: 84,
+      className: '',
+      dataset: {},
+      style: {},
+      children,
+      _captures: captures,
+      get firstChild() { return children[0] || null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { children.push(c); return c; },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); return c; },
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 720, bottom: 84, width: 720, height: 84 }),
+      setPointerCapture(id) { captures.set.push(id); },
+      releasePointerCapture(id) {
+        captures.release.push(id);
+        if (captures.syncLostOnRelease) node.dispatch('lostpointercapture', { pointerId: id });
+      },
+      addEventListener(t, f) { if (!listeners.has(t)) listeners.set(t, new Set()); listeners.get(t).add(f); },
+      removeEventListener(t, f) { listeners.get(t)?.delete(f); },
+      dispatch(t, ev = {}) {
+        const payload = { type: t, button: 0, preventDefault() {}, stopPropagation() {}, ...ev };
+        for (const fn of [...(listeners.get(t) || [])]) fn(payload);
+        return payload;
+      },
+      getContext: (k) => k === '2d' ? { save() {}, restore() {}, setTransform() {}, clearRect() {}, beginPath() {}, rect() {}, clip() {}, translate() {}, scale() {}, rotate() {}, fillRect() {}, drawImage() {} } : null,
+    };
+    return node;
+  };
+  const doc = {
+    hidden: false,
+    defaultView: mockWin,
+    documentElement: {
+      setAttribute(k, v) { rootAttrs.set(k, String(v)); },
+      getAttribute(k) { return rootAttrs.get(k) ?? null; },
+      removeAttribute(k) { rootAttrs.delete(k); },
+    },
+    createElement(tag) {
+      const n = makeNode(tag);
+      n.ownerDocument = doc;
+      return n;
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatchDoc(type) {
+      for (const fn of [...(docListeners.get(type) || [])]) fn({ type });
+    },
+  };
+  const hostEl = doc.createElement('div');
+  const stage = rig.mountDualMascotStage(hostEl, {
+    camp: 'gemini',
+    miniPileEnabled: true,
+    reducedMotion: opts.reducedMotion ?? true,
+  });
+  const findActorEl = (id) => hostEl.children.find((n) => n.getAttribute('data-mascot-id') === id);
+  const findMiniEl = (id) => {
+    const group = hostEl.children.find((n) => n.className === 'ag-v2-mini-pile');
+    return group?.children.find((n) => n.dataset?.miniCrab === id) || null;
+  };
+  return { doc, mockWin, rootAttrs, hostEl, stage, findActorEl, findMiniEl };
+}
+
+test('PR #250: lostpointercapture, window pointerup, visibilitychange(hidden), and peek end drag with 0 window listener leaks and ground settle', () => {
+  const { doc, mockWin, rootAttrs, stage, findActorEl, findMiniEl } = createBoundaryDragHarness({ reducedMotion: true });
+  try {
+    const baseMove = mockWin.countListeners('pointermove', true);
+    const baseUp = mockWin.countListeners('pointerup', true);
+    const baseCancel = mockWin.countListeners('pointercancel', true);
+    assert.equal(baseMove, 0, 'Idle stage must hold 0 capture-phase window pointermove listeners');
+
+    const assertNoWinLeak = (ctx) => {
+      assert.equal(mockWin.countListeners('pointermove', true), baseMove, `${ctx}: pointermove capture listener leaked`);
+      assert.equal(mockWin.countListeners('pointerup', true), baseUp, `${ctx}: pointerup capture listener leaked`);
+      assert.equal(mockWin.countListeners('pointercancel', true), baseCancel, `${ctx}: pointercancel capture listener leaked`);
+    };
+
+    const catEl = findActorEl('cat');
+    const clawdEl = findActorEl('clawd');
+    const miniEl = findMiniEl('cowboy');
+
+    // 1) lostpointercapture during active drag resets dragging, clears root attr, unbinds window listeners, and drops pet to ground
+    catEl.dispatch('pointerdown', { pointerId: 11, buttons: 1, clientX: 500, clientY: 90 });
+    assert.equal(mockWin.countListeners('pointermove', true), baseMove + 1, 'Active drag must attach window capture pointermove');
+    assert.equal(mockWin.countListeners('pointerup', true), baseUp + 1, 'Active drag must attach window capture pointerup');
+    assert.equal(mockWin.countListeners('pointercancel', true), baseCancel + 1, 'Active drag must attach window capture pointercancel');
+
+    catEl.dispatch('pointermove', { pointerId: 11, buttons: 1, clientX: 450, clientY: 30 });
+    assert.equal(catEl.getAttribute('data-dragging'), '1');
+    assert.equal(rootAttrs.get('data-ag-cs-mascot-drag'), '1');
+    assert.ok(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').y < 0);
+
+    catEl.dispatch('lostpointercapture', { pointerId: 11 });
+    assert.equal(catEl.getAttribute('data-dragging'), null, 'lostpointercapture must clear data-dragging');
+    assert.equal(rootAttrs.get('data-ag-cs-mascot-drag') ?? null, null, 'lostpointercapture must clear root drag attr');
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').footY, 0, 'lostpointercapture must settle mascot back to ground');
+    assertNoWinLeak('after lostpointercapture');
+
+    // 2) Cross-boundary release via window capture pointerup settles pet and unbinds window listeners
+    catEl.dispatch('pointerdown', { pointerId: 12, buttons: 1, clientX: 460, clientY: 90 });
+    mockWin.dispatch('pointermove', { pointerId: 12, buttons: 1, clientX: 390, clientY: 20 });
+    assert.equal(catEl.getAttribute('data-dragging'), '1');
+    mockWin.dispatch('pointerup', { pointerId: 12, buttons: 0, clientX: 390, clientY: 20 });
+    assert.equal(catEl.getAttribute('data-dragging'), null, 'window pointerup must end active drag');
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').footY, 0, 'window pointerup must settle mascot to ground');
+    assert.ok(catEl._captures.release.includes(12), 'pointerup must release pointer capture for active pointerId');
+    assertNoWinLeak('after window pointerup');
+
+    // 3) Synchronous lostpointercapture emitted inside releasePointerCapture must not interfere with pointerup poke/drag flow
+    catEl._captures.syncLostOnRelease = true;
+    const pokeBefore = stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').pokeCount;
+    catEl.dispatch('pointerdown', { pointerId: 13, buttons: 1, clientX: 400, clientY: 90 });
+    catEl.dispatch('pointerup', { pointerId: 13, buttons: 0, clientX: 400, clientY: 90 });
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').pokeCount, pokeBefore + 1, 'Sync lostpointercapture inside releasePointerCapture must not break click poke');
+    catEl.dispatch('pointerdown', { pointerId: 14, buttons: 1, clientX: 400, clientY: 90 });
+    catEl.dispatch('pointermove', { pointerId: 14, buttons: 1, clientX: 360, clientY: 40 });
+    catEl.dispatch('pointerup', { pointerId: 14, buttons: 0, clientX: 360, clientY: 40 });
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').pokeCount, pokeBefore + 1, 'Sync lostpointercapture inside releasePointerCapture must not fall through to poke after drag');
+    assertNoWinLeak('after sync lostpointercapture re-entrancy');
+    catEl._captures.syncLostOnRelease = false;
+
+    // 4) visibilitychange(hidden) & peek mode both route through releaseAllDrags()
+    clawdEl.dispatch('pointerdown', { pointerId: 15, buttons: 1, clientX: 520, clientY: 90 });
+    clawdEl.dispatch('pointermove', { pointerId: 15, buttons: 1, clientX: 480, clientY: 35 });
+    assert.equal(clawdEl.getAttribute('data-dragging'), '1');
+    doc.hidden = true;
+    doc.dispatchDoc('visibilitychange');
+    assert.equal(clawdEl.getAttribute('data-dragging'), null, 'visibilitychange(hidden) must release active drag');
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd').footY, 0);
+    assertNoWinLeak('after visibilitychange(hidden)');
+    doc.hidden = false;
+    doc.dispatchDoc('visibilitychange');
+
+    clawdEl.dispatch('pointerdown', { pointerId: 16, buttons: 1, clientX: 520, clientY: 90 });
+    clawdEl.dispatch('pointermove', { pointerId: 16, buttons: 1, clientX: 470, clientY: 30 });
+    assert.equal(clawdEl.getAttribute('data-dragging'), '1');
+    stage.setState({ yieldMode: 'peek' });
+    assert.equal(clawdEl.getAttribute('data-dragging'), null, 'peek mode must release active drag');
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'clawd').footY, 0);
+    assertNoWinLeak('after peek release');
+    stage.setState({ yieldMode: 'none' });
+
+    // 5) Mini-crab drag lostpointercapture also unbinds window listeners and settles to ground
+    miniEl.dispatch('pointerdown', { pointerId: 17, buttons: 1, clientX: 200, clientY: 90 });
+    miniEl.dispatch('pointermove', { pointerId: 17, buttons: 1, clientX: 240, clientY: 45 });
+    assert.equal(miniEl.getAttribute('data-dragging'), '1');
+    miniEl.dispatch('lostpointercapture', { pointerId: 17 });
+    assert.equal(miniEl.getAttribute('data-dragging'), null, 'Mini-crab lostpointercapture must clear data-dragging');
+    assert.equal(stage.getLayoutSnapshot().minis.find((m) => m.id === 'cowboy').y, 0);
+    assertNoWinLeak('after mini lostpointercapture');
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('PR #250: pointermove with buttons=0 terminates orphan drag while synthetic events without pointerId/buttons stay functional', () => {
+  const { mockWin, rootAttrs, stage, findActorEl } = createBoundaryDragHarness({ reducedMotion: true });
+  try {
+    const baseMove = mockWin.countListeners('pointermove', true);
+    const baseUp = mockWin.countListeners('pointerup', true);
+    const baseCancel = mockWin.countListeners('pointercancel', true);
+    const catEl = findActorEl('cat');
+
+    // 1) Active drag ignores mismatched pointerId and terminates cleanly on pointermove with buttons=0
+    catEl.dispatch('pointerdown', { pointerId: 21, buttons: 1, clientX: 500, clientY: 90 });
+    catEl.dispatch('pointermove', { pointerId: 21, buttons: 1, clientX: 430, clientY: 30 });
+    assert.equal(catEl.getAttribute('data-dragging'), '1');
+
+    // Mismatched pointerId with buttons=0 must be ignored
+    mockWin.dispatch('pointermove', { pointerId: 99, buttons: 0, clientX: 420, clientY: 30 });
+    assert.equal(catEl.getAttribute('data-dragging'), '1', 'Mismatched pointerId must not terminate active drag');
+
+    // Matching pointerId with buttons=0 signals mouse button was already released outside window -> end orphan drag
+    mockWin.dispatch('pointermove', { pointerId: 21, buttons: 0, clientX: 425, clientY: 30 });
+    assert.equal(catEl.getAttribute('data-dragging'), null, 'pointermove with buttons=0 must terminate orphan drag');
+    assert.equal(rootAttrs.get('data-ag-cs-mascot-drag') ?? null, null);
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').footY, 0, 'Orphan drag termination must return mascot to ground');
+    assert.equal(mockWin.countListeners('pointermove', true), baseMove);
+    assert.equal(mockWin.countListeners('pointerup', true), baseUp);
+    assert.equal(mockWin.countListeners('pointercancel', true), baseCancel);
+
+    // 2) Synthetic events without pointerId (undefined) and without buttons (undefined) must not break click or drag
+    const setCapBefore = catEl._captures.set.length;
+    const pokeBefore = stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').pokeCount;
+    catEl.dispatch('pointerdown', { clientX: 450, clientY: 90 });
+    assert.equal(catEl._captures.set.length, setCapBefore, 'Synthetic pointerdown without pointerId should not call setPointerCapture(null)');
+    catEl.dispatch('pointerup', { clientX: 450, clientY: 90 });
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').pokeCount, pokeBefore + 1, 'Synthetic click without pointerId/buttons must still trigger poke');
+    assert.equal(mockWin.countListeners('pointermove', true), baseMove);
+
+    catEl.dispatch('pointerdown', { clientX: 450, clientY: 90 });
+    const sharedMoveEvt = mockWin.dispatch('pointermove', { clientX: 390, clientY: 35 });
+    // Dispatching the exact same event instance to element bubble listener is deduplicated via lastEv
+    catEl.dispatch('pointermove', sharedMoveEvt);
+    assert.equal(catEl.getAttribute('data-dragging'), '1', 'Synthetic pointermove without buttons must keep drag active');
+    assert.ok(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').y < 0);
+    catEl.dispatch('pointerup', { clientX: 390, clientY: 35 });
+    assert.equal(catEl.getAttribute('data-dragging'), null);
+    assert.equal(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').footY, 0);
+    assert.equal(mockWin.countListeners('pointermove', true), baseMove);
+    assert.equal(mockWin.countListeners('pointerup', true), baseUp);
+    assert.equal(mockWin.countListeners('pointercancel', true), baseCancel);
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('PR #204: lazy mascot-bond binding, interaction event hooks, state/flush API, and dispose cleanup', async () => {
+  // 0) Browser VM mode (no CommonJS require): degrades safely to null before __agPrismMascotBond loads, then binds lazily once loaded
+  const rigPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dual-mascot-rig.js');
+  const vmDoc = createRigMockDom(760);
+  const vmSandbox = {
+    window: vmDoc.doc.defaultView,
+    document: vmDoc.doc,
+    performance: { now: () => Date.now() },
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => setTimeout(() => fn(Date.now()), 16),
+    cancelAnimationFrame: (id) => clearTimeout(id),
+    Math,
+    Number,
+    Date,
+    Object,
+    Array,
+    Set,
+    Map,
+    String,
+    Boolean,
+  };
+  vmSandbox.globalThis = vmSandbox;
+  vm.runInNewContext(fs.readFileSync(rigPath, 'utf8'), vmSandbox);
+  const vmHost = vmDoc.doc.createElement('div');
+  vmDoc.doc.body.appendChild(vmHost);
+  const vmStage = vmSandbox.__agDualMascotRig.mountDualMascotStage(vmHost, { mascot: 'crab', reducedMotion: true });
+  try {
+    assert.equal(vmStage.getBondState(), null);
+    assert.equal(vmStage.flushBond(), false);
+    vmStage.poke('cat');
+    let lateMounts = 0;
+    vmSandbox.window.__agPrismMascotBond = {
+      mountRigBond() {
+        lateMounts += 1;
+        return { rb() {}, ri() {}, state: () => ({ late: true }), flush: () => true, dispose() {} };
+      },
+    };
+    assert.deepEqual(vmStage.getBondState(), { late: true });
+    assert.equal(lateMounts, 1);
+  } finally {
+    vmStage.dispose();
+  }
+
+  // 1) Node / full-hook verification with explicit mockWin.__agPrismMascotBond
+  const { mockWin, stage, findActorEl, findMiniEl } = createBoundaryDragHarness({ reducedMotion: false });
+  const prevGlobalBond = globalThis.__agPrismMascotBond;
+  delete globalThis.__agPrismMascotBond;
+  try {
+    const rbCalls = [];
+    const riCalls = [];
+    let mountCount = 0;
+    let disposeCount = 0;
+    let flushCount = 0;
+    let capturedCtx = null;
+
+    mockWin.__agPrismMascotBond = {
+      mountRigBond(winArg, ctx) {
+        mountCount += 1;
+        capturedCtx = { winArg, ctx };
+        return {
+          rb(key, arg, now) { rbCalls.push({ key, arg, now }); },
+          ri(type, pair, now) { riCalls.push({ type, pair, now }); },
+          state() { return { mounted: true, rbCount: rbCalls.length, riCount: riCalls.length }; },
+          flush() { flushCount += 1; return true; },
+          dispose() { disposeCount += 1; },
+        };
+      },
+    };
+
+    // Exercise core interaction hooks + recordInteraction passthrough
+    stage.poke('cat');
+    assert.equal(mountCount, 1, 'Bond bridge must lazily mount exactly once when __agPrismMascotBond arrives');
+    assert.equal(capturedCtx.winArg, mockWin);
+    assert.equal(typeof capturedCtx.ctx.nowFn, 'function');
+    assert.equal(typeof capturedCtx.ctx.mains, 'function');
+    assert.equal(typeof capturedCtx.ctx.workers, 'function');
+    assert.equal(typeof capturedCtx.ctx.tower, 'function');
+    assert.equal(typeof capturedCtx.ctx.ent, 'function');
+    assert.equal(typeof capturedCtx.ctx.isMini, 'function');
+    assert.ok(rbCalls.some((c) => c.key === 'poke' && c.arg === 'cat'));
+
+    stage.stackOnto('cat', 'clawd');
+    assert.ok(rbCalls.some((c) => c.key === 'tower_stack' && c.arg === 't:clawd'));
+
+    // Mini-crab click -> mini_crabs hook
+    const miniEl = findMiniEl('cowboy');
+    miniEl.dispatch('pointerdown', { pointerId: 31, buttons: 1, clientX: 60, clientY: 80 });
+    miniEl.dispatch('pointerup', { pointerId: 31, buttons: 0, clientX: 60, clientY: 80 });
+    assert.ok(rbCalls.some((c) => c.key === 'mini_crabs'));
+
+    // Long-press pet (>360ms) -> pet hook
+    const catEl = findActorEl('cat');
+    catEl.dispatch('pointerdown', { pointerId: 32, buttons: 1, clientX: 480, clientY: 80 });
+    await new Promise((r) => setTimeout(r, 410));
+    catEl.dispatch('pointerup', { pointerId: 32, buttons: 0, clientX: 480, clientY: 80 });
+    assert.ok(rbCalls.some((c) => c.key === 'pet' && c.arg === 'cat'));
+
+    // NOTIFY hooks & onUserType punctuation
+    stage.notify('model-shift');
+    stage.notify('code-copied');
+    stage.notify('files-changed');
+    stage.notify('complete');
+    stage.notify('orchestrator', { on: true });
+    stage.notify('streamDone', { error: false });
+    stage.notify('ripple', { x: 240 });
+    stage.notify('send');
+    stage.onUserType('hello!');
+    stage.feed('cat', 'donut');
+
+    const keys = new Set(rbCalls.map((c) => c.key));
+    for (const expected of ['poke', 'pet', 'tower_stack', 'mini_crabs', 'camp_handoff', 'code_copied', 'files_changed', 'task_complete', 'ripple_gaze', 'send_salute', 'typing_punct']) {
+      assert.ok(keys.has(expected), `Expected bond hook '${expected}' to be invoked`);
+    }
+    assert.ok(riCalls.some((c) => c.type === 'feedDonut' && c.pair === 'cat'), 'recordInteraction must forward to bnd.ri');
+
+    assert.equal(stage.getBondState()?.mounted, true);
+    assert.equal(stage.flushBond(), true);
+    assert.equal(flushCount, 1);
+    assert.equal(mountCount, 1, 'Subsequent calls must reuse cached bond instance');
+
+    // 3) dispose() cleans up bond and prevents re-mounting afterwards
+    stage.dispose();
+    assert.equal(disposeCount, 1);
+    assert.equal(stage.getBondState(), null);
+    assert.equal(stage.flushBond(), false);
+    assert.equal(mountCount, 1);
+  } finally {
+    stage.dispose();
+    if (prevGlobalBond === undefined) delete globalThis.__agPrismMascotBond;
+    else globalThis.__agPrismMascotBond = prevGlobalBond;
+  }
+});
+
+test('Issue #132 regression: single-pet (r:c1) hover under subtle/performance/dozing keeps actor.x and translate3d unchanged without left jump', () => {
+  const { doc, html } = createRigMockDom(760);
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(hostEl);
+
+  // Switch from full motion to subtle + performance mode while only single pet (r:c1) is active
+  html.setAttribute('data-ag-cs-motion', 'standard');
+  const stage = rig.mountDualMascotStage(hostEl, { mascot: 'r:c1', camp: 'claude', reducedMotion: false });
+  try {
+    html.setAttribute('data-ag-cs-motion', 'subtle');
+    html.setAttribute('data-ag-cs-perf-mode', 'performance');
+
+    const snap0 = stage.getLayoutSnapshot();
+    assert.equal(snap0.actors.length, 1);
+    const clawd0 = snap0.actors[0];
+    assert.equal(clawd0.id, 'clawd');
+    assert.ok(clawd0.x > 500, `Single pet resting x should remain on the right side (got ${clawd0.x})`);
+
+    const actorEl = hostEl.querySelector('.ag-v2-mascot-actor');
+    assert.ok(actorEl, 'Single pet actor element must exist');
+    assert.equal(actorEl.getAttribute('data-no-press-spring'), '1', 'Actor must keep data-no-press-spring="1" exemption for subtle CSS');
+    assert.equal(actorEl.getAttribute('role'), 'button');
+    const initialTransform = actorEl.style.transform;
+    assert.equal(initialTransform, `translate3d(${Math.round(clawd0.x)}px, 0px, 0)`);
+
+    // Hover across stage and actor (pointerenter + pointermove without pointerdown)
+    for (let i = 0; i < 4; i++) {
+      hostEl.dispatchEvent({ type: 'pointerenter', clientX: clawd0.x + 48, clientY: 40 });
+      hostEl.dispatchEvent({ type: 'pointermove', clientX: clawd0.x + 48 - i * 4, clientY: 40 });
+      actorEl.dispatchEvent({ type: 'pointerenter', clientX: clawd0.x + 48, clientY: 40 });
+      actorEl.dispatchEvent({ type: 'pointermove', clientX: clawd0.x + 48 - i * 4, clientY: 40 });
+    }
+    const snapAfterHover = stage.getLayoutSnapshot();
+    assert.equal(snapAfterHover.actors[0].x, clawd0.x, 'Hovering single pet in subtle mode must never shift actor.x');
+    assert.equal(actorEl.style.transform, initialTransform, 'Hovering single pet in subtle mode must preserve translate3d transform');
+
+    // Also verify hover-wake from dozing state keeps actor.x and translate3d X pinned in place
+    stage.triggerDemo('doze');
+    assert.equal(stage.getLayoutSnapshot().dozing, true);
+    hostEl.dispatchEvent({ type: 'pointerenter', clientX: clawd0.x + 48, clientY: 40 });
+    hostEl.dispatchEvent({ type: 'pointermove', clientX: clawd0.x + 48, clientY: 40 });
+    const snapAfterWake = stage.getLayoutSnapshot();
+    assert.equal(snapAfterWake.dozing, false, 'Hovering should wake dozing single pet');
+    assert.equal(snapAfterWake.actors[0].x, clawd0.x, 'Waking single pet on hover must keep actor.x unchanged');
+    assert.equal(actorEl.style.transform, initialTransform, 'Waking single pet on hover must keep translate3d unchanged');
+  } finally {
+    stage.dispose();
+  }
+});
+
+test('Issue #283: composer="off" unseals .surface-composer-card stacking context so mascot stage and pulse cards layer above holiday-snow-overlay', () => {
+  const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const cssPack = require(path.join(rootDir, 'src', 'compiler', 'css-pack.cjs'));
+  const cssFlatten = require(path.join(rootDir, 'src', 'compiler', 'css-flatten.cjs'));
+  const cdp = require(path.join(rootDir, 'cdp.js'));
+
+  const rawCss = fs.readFileSync(path.join(rootDir, 'style.css'), 'utf8');
+  const flatMin = cssPack.minifyCss(cssFlatten.flattenNestedCss(cssPack.minifyCss(rawCss)));
+  const buckets = cssPack.splitCssIntoBuckets(flatMin);
+  const coreRules = cssPack.splitTopLevelCssRules(buckets.core);
+
+  const expectedComposerIndependentRules = [
+    'html[data-ag-cs-style] .z-10[data-ag-cs-input-layer="1"]{z-index:25!important}',
+    'html[data-ag-cs-style] .surface-composer-card{z-index:auto!important}',
+    'html[data-ag-cs-style] :is(.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]){position:relative!important;z-index:32!important}',
+    'html[data-ag-cs-style] [data-testid="input-box-bottom-toolbar"]{pointer-events:none!important}',
+    'html[data-ag-cs-style] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([data-layout="blocked"]){z-index:36!important}',
+  ];
+  for (const rule of expectedComposerIndependentRules) {
+    assert.ok(
+      coreRules.includes(rule),
+      `Expected core bucket rule independent of [data-ag-cs-composer="on"] so composer="off" unseals stacking context: ${rule}`
+    );
+  }
+  assert.ok(
+    coreRules.some(
+      (r) =>
+        r.startsWith('html[data-ag-cs-style] [data-ag-prism-hidden="1"],') &&
+        r.includes('.agy-home:not(#_)') &&
+        !r.includes('[data-ag-cs-composer="on"]')
+    ),
+    'Home pulse-bar hide rule must stay active when composer="off"'
+  );
+  assert.equal(
+    flatMin.includes('[data-ag-cs-composer="on"] .surface-composer-card{z-index:auto'),
+    false,
+    '.surface-composer-card z-index:auto must NOT remain locked behind [data-ag-cs-composer="on"]'
+  );
+
+  // Mascot stage (z-index:22) and peek fallback (z-index:8) both sit strictly above host holiday-snow-overlay (z-index:2)
+  assert.ok(
+    /\.ag-cs-dual-stage\{[^}]*z-index:22/.test(flatMin),
+    'Dual mascot stage must sit at z-index:22 above holiday-snow-overlay (z-index:2)'
+  );
+  assert.ok(
+    /\.ag-cs-crab\[data-ag-mascot-peek="1"\][^{]*\{z-index:8!important/.test(flatMin),
+    'Peek mascot stage must sit at z-index:8 above holiday-snow-overlay (z-index:2)'
+  );
+
+  // Runtime check with composerRestyle: false ("composer=off"), telemetryModule: 'on', mascot: 'crab'
+  const makeEl = (tag, opts = {}) => {
+    const attrs = new Map(Object.entries(opts.attrs || {}));
+    const children = [];
+    const styles = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      parentElement: null,
+      parentNode: null,
+      children,
+      _offsetHeight: opts.offsetHeight ?? 96,
+      _offsetWidth: opts.offsetWidth ?? 640,
+      _rect: opts.rect || { left: 0, top: 200, width: 640, height: 96, right: 640, bottom: 296 },
+      _text: opts.text || '',
+      get id() { return attrs.get('id') || ''; },
+      set id(v) { if (v) attrs.set('id', String(v)); else attrs.delete('id'); },
+      get className() { return attrs.get('class') || ''; },
+      set className(v) { attrs.set('class', String(v || '')); },
+      get hidden() { return attrs.has('hidden'); },
+      set hidden(v) { if (v) attrs.set('hidden', ''); else attrs.delete('hidden'); },
+      get childElementCount() { return children.length; },
+      get firstChild() { return children[0] || null; },
+      get firstElementChild() { return children[0] || null; },
+      get offsetHeight() { return this._offsetHeight; },
+      get offsetWidth() { return this._offsetWidth; },
+      get textContent() { return this._text + children.map((c) => c.textContent).join(''); },
+      set textContent(v) { this._text = String(v); children.length = 0; },
+      get isConnected() {
+        let cur = this;
+        while (cur) { if (cur === html) return true; cur = cur.parentElement; }
+        return false;
+      },
+      classList: {
+        contains: (c) => (attrs.get('class') || '').split(/\s+/).filter(Boolean).includes(c),
+        add: (...cs) => { const s = new Set((attrs.get('class') || '').split(/\s+/).filter(Boolean)); cs.forEach((c) => s.add(c)); attrs.set('class', [...s].join(' ')); },
+        remove: (...cs) => { const s = new Set((attrs.get('class') || '').split(/\s+/).filter(Boolean)); cs.forEach((c) => s.delete(c)); attrs.set('class', [...s].join(' ')); },
+      },
+      style: {
+        get display() { return styles.get('display') || ''; },
+        set display(v) { if (v) styles.set('display', String(v)); else styles.delete('display'); },
+        get visibility() { return styles.get('visibility') || ''; },
+        set visibility(v) { if (v) styles.set('visibility', String(v)); else styles.delete('visibility'); },
+        setProperty(k, v) { styles.set(String(k), String(v)); },
+        getPropertyValue: (k) => styles.get(String(k)) || '',
+        removeProperty(k) { styles.delete(String(k)); },
+      },
+      getBoundingClientRect() { return this._rect; },
+      checkVisibility() { return !this.hidden && styles.get('display') !== 'none' && styles.get('visibility') !== 'hidden'; },
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      hasAttribute: (k) => attrs.has(k),
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { if (c.parentElement) c.remove(); c.parentElement = this; c.parentNode = this; children.push(c); return c; },
+      insertBefore(c, ref) { if (c.parentElement) c.remove(); c.parentElement = this; c.parentNode = this; const i = children.indexOf(ref); if (i >= 0) children.splice(i, 0, c); else children.push(c); return c; },
+      removeChild(c) { const i = children.indexOf(c); if (i >= 0) { children.splice(i, 1); c.parentElement = null; c.parentNode = null; } return c; },
+      remove() { if (!this.parentElement) return; const i = this.parentElement.children.indexOf(this); if (i >= 0) this.parentElement.children.splice(i, 1); this.parentElement = null; this.parentNode = null; },
+      matches(sel) {
+        return String(sel).split(',').map((s) => s.trim()).filter(Boolean).some((s) => {
+          const leaf = s.split(/\s+/).pop();
+          if (leaf.startsWith('#')) return this.id === leaf.slice(1).replace(/\\/g, '');
+          if (leaf.startsWith('.')) return this.classList.contains(leaf.slice(1));
+          const am = leaf.match(/^([a-zA-Z0-9_-]*)\[([^=\]]+)(?:="([^"]*)")?\]$/);
+          if (am) {
+            if (am[1] && this.tagName !== am[1].toUpperCase()) return false;
+            return am[3] !== undefined ? this.getAttribute(am[2]) === am[3] : this.hasAttribute(am[2]);
+          }
+          return this.tagName === leaf.toUpperCase();
+        });
+      },
+      closest(sel) { let c = this; while (c) { if (c.matches(sel)) return c; c = c.parentElement; } return null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    return el;
+  };
+
+  const html = makeEl('html');
+  const head = makeEl('head');
+  const body = makeEl('body');
+  html.appendChild(head);
+  html.appendChild(body);
+  const convView = makeEl('div', { attrs: { 'data-testid': 'conversation-view' } });
+  const inputBox = makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } });
+  const zLayer = makeEl('div', { attrs: { class: 'z-10' } });
+  const composerShell = makeEl('div', { attrs: { id: 'antigravity.agentSidePanelInputBox', class: 'surface-composer' } });
+  const snowOverlay = makeEl('div', { attrs: { 'data-testid': 'holiday-snow-overlay' } });
+  const card = makeEl('div', { attrs: { class: 'surface-composer-card' } });
+  card.appendChild(makeEl('div', { attrs: { class: 'agy-composer-footer' } }));
+  composerShell.appendChild(snowOverlay);
+  composerShell.appendChild(card);
+  zLayer.appendChild(inputBox);
+  inputBox.appendChild(composerShell);
+  convView.appendChild(zLayer);
+  body.appendChild(convView);
+
+  const timers = new Set();
+  const doc = {
+    documentElement: html,
+    head,
+    body,
+    hidden: false,
+    hasFocus: () => true,
+    createElement: (t) => makeEl(t),
+    getElementById: (id) => html.querySelector(`#${id}`),
+    querySelector: (s) => html.querySelector(s),
+    querySelectorAll: (s) => html.querySelectorAll(s),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const sandbox = {
+    console,
+    document: doc,
+    location: { pathname: '/conv' },
+    navigator: { language: 'en-US' },
+    performance: { now: () => Date.now() },
+    CSS: { highlights: new Map() },
+    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', position: 'static', borderTopLeftRadius: '10px', getPropertyValue: () => '' }),
+    matchMedia: () => ({ matches: false }),
+    setTimeout: (fn, ms) => { const id = setTimeout(fn, ms); timers.add(id); return id; },
+    clearTimeout: (id) => { timers.delete(id); clearTimeout(id); },
+    setInterval: () => 0,
+    clearInterval() {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  try {
+    const cfgOffComposer = { ...cdp.DEFAULT_CONFIG, composerRestyle: false, telemetryModule: 'on', mascot: 'crab' };
+    const res = vm.runInNewContext(cdp.buildInjectExpression(cfgOffComposer, { bundleCachePath: '' }), sandbox);
+    assert.equal(res.status, 'ok');
+    assert.equal(html.getAttribute('data-ag-cs-composer'), 'off');
+    assert.equal(zLayer.getAttribute('data-ag-cs-input-layer'), '1', 'z-10 layer must be marked even when composer="off"');
+    assert.equal(card.getAttribute('data-ag-cs-crab-anchor'), 'composer');
+    const stage = card.querySelector('.ag-cs-crab');
+    assert.ok(stage && stage.classList.contains('ag-cs-dual-stage'), 'mascot stage must mount on .surface-composer-card when composer="off"');
+  } finally {
+    try { sandbox.__agPrism?.destroy?.(); } catch {}
+    for (const id of timers) clearTimeout(id);
   }
 });

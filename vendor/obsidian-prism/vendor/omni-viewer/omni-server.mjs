@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-function readPackageVersion(fallback = '1.0.9-beta.2') {
+function readPackageVersion(fallback = '1.0.9-beta.9') {
   try {
     const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -1299,11 +1299,9 @@ export class OmniServer {
       }
 
       // 分支 A: 网页或邮件协议白名单 (http / https / mailto)
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawTarget) && !/^[A-Za-z]:[\\/]/.test(rawTarget) && !/^file:\/\//i.test(rawTarget)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawTarget) && !/^[A-Za-z]:[\\/]/.test(rawTarget)) {
         let parsedUrl;
-        try {
-          parsedUrl = new URL(rawTarget);
-        } catch {
+        try { parsedUrl = new URL(rawTarget); } catch {
           return { ok: false, blocked: true, error: 'Malformed URL' };
         }
         const proto = parsedUrl.protocol.toLowerCase();
@@ -1311,27 +1309,22 @@ export class OmniServer {
           return { ok: false, blocked: true, error: `Blocked unsafe protocol: ${proto}` };
         }
         const safeHref = parsedUrl.href;
-        if (this.execHooks && typeof this.execHooks.openExternal === 'function') {
-          await this.execHooks.openExternal(safeHref, { kind: 'url' });
+        if (/[\x00-\x1f\x7f]/.test(safeHref)) return { ok: false, blocked: true, error: 'Invalid or unsafe target' };
+        const hooks = this.execHooks;
+        if (typeof hooks?.openExternal === 'function') {
+          await hooks.openExternal(safeHref, { kind: 'url' });
           return { ok: true, target: safeHref, kind: 'url' };
         }
-        if (process.platform === 'win32') {
-          const child = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', safeHref], {
-            detached: true,
-            stdio: 'ignore',
-            windowsHide: true,
-          });
-          child.on('error', () => {});
-          child.unref();
-        } else if (process.platform === 'darwin') {
-          const child = spawn('open', [safeHref], { detached: true, stdio: 'ignore' });
-          child.on('error', () => {});
-          child.unref();
-        } else {
-          const child = spawn('xdg-open', [safeHref], { detached: true, stdio: 'ignore' });
-          child.on('error', () => {});
-          child.unref();
-        }
+        const spawnExternal = typeof hooks?.spawnExternal === 'function' ? hooks.spawnExternal : spawn;
+        const targetPlatform = typeof hooks?.platform === 'string' ? hooks.platform : process.platform;
+        const opts = { detached: true, stdio: 'ignore' };
+        const child = targetPlatform === 'win32'
+          ? spawnExternal('explorer.exe', [safeHref.replace(/"/g, '%22').replace(/,/g, '%2C')], { ...opts, windowsHide: true })
+          : targetPlatform === 'darwin'
+            ? spawnExternal('open', ['--', safeHref], opts)
+            : spawnExternal('xdg-open', [safeHref], opts);
+        child?.on?.('error', () => {});
+        child?.unref?.();
         return { ok: true, target: safeHref, kind: 'url' };
       }
 
