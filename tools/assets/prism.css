@@ -184,8 +184,9 @@ html[data-cpv="fanren"] #root,html[data-cpv="fanren"] main,html[data-cpv="fanren
  background-color:transparent!important;
  background-image:none!important;
 }
-html[data-cpv] [class*="footer-"]::before,html[data-cpv] [class*="shiftWithTranscript"]::before{
+html[data-cpv] [class*="footer-"]::before,html[data-cpv] [class*="footer-"]::after,html[data-cpv] [class*="shiftWithTranscript"]::before,html[data-cpv] [class*="shiftWithTranscript"]::after{
  background:none!important;
+ background-color:transparent!important;
  background-image:none!important;
  opacity:0!important;
 }
