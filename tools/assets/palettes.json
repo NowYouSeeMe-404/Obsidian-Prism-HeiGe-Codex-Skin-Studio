@@ -1,0 +1,67 @@
+{
+  "obsidian": {
+    "label": "深空黑曜",
+    "colors": {
+      "scheme": "dark",
+      "sidebar": "#09090B",
+      "canvas": "#0E0E11",
+      "card": "#141418",
+      "text": "#F2F2F5",
+      "muted": "#A3A3B2",
+      "accent": "#669DF6",
+      "border": "#DAE4FF22"
+    }
+  },
+  "warm": {
+    "label": "暖炭玄岩",
+    "colors": {
+      "scheme": "dark",
+      "sidebar": "#10100F",
+      "canvas": "#141413",
+      "card": "#1B1A18",
+      "text": "#F2EFE9",
+      "muted": "#B3ADA2",
+      "accent": "#E59377",
+      "border": "#F5EBDC26"
+    }
+  },
+  "crystal": {
+    "label": "白昼冷晶",
+    "colors": {
+      "scheme": "light",
+      "sidebar": "#E8EEF6",
+      "canvas": "#F4F7FB",
+      "card": "#FFFFFF",
+      "text": "#0F172A",
+      "muted": "#4B5B73",
+      "accent": "#2563EB",
+      "border": "#0F172A26"
+    }
+  },
+  "alabaster": {
+    "label": "暖白画册",
+    "colors": {
+      "scheme": "light",
+      "sidebar": "#EBE6DC",
+      "canvas": "#F6F4EE",
+      "card": "#FFFFFF",
+      "text": "#1C1814",
+      "muted": "#574F45",
+      "accent": "#C25934",
+      "border": "#2A201428"
+    }
+  },
+  "fanren": {
+    "label": "凡人修仙传 4K · 韩立青竹剑",
+    "colors": {
+      "scheme": "dark",
+      "sidebar": "#0F1D1A",
+      "canvas": "#0C1715",
+      "card": "#172824",
+      "text": "#F0ECD9",
+      "muted": "#9EB7AC",
+      "accent": "#C8AC61",
+      "border": "#C8AC613D"
+    }
+  }
+}
