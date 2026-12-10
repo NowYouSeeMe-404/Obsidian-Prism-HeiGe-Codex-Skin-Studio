@@ -102,8 +102,16 @@
   const syncBounds = () => {
     if (!stageEl || !composer) return;
     const rect = composer.getBoundingClientRect();
+    let perchTop = rect.top;
+    for (let cur = composer.parentElement, depth = 0; cur && depth < 6; cur = cur.parentElement, depth++) {
+      const ar = cur.getBoundingClientRect?.();
+      if (ar && ar.width > 0 && ar.height > 0 && Math.abs(ar.width - rect.width) <= 8 && Math.abs(ar.bottom - rect.bottom) <= 8) {
+        const delta = rect.top - ar.top;
+        if (delta > 0 && delta <= 160 && ar.top < perchTop) perchTop = ar.top;
+      }
+    }
     const width = Math.max(0, Math.min(rect.width, root.innerWidth - Math.max(0, rect.left)));
-    Object.assign(stageEl.style, { left: `${Math.max(0, rect.left)}px`, top: `${Math.max(0, rect.top - 84)}px`, width: `${width}px` });
+    Object.assign(stageEl.style, { left: `${Math.max(0, rect.left)}px`, top: `${Math.max(0, perchTop - 84)}px`, width: `${width}px` });
     stageEl.style.display = width < 160 || rect.bottom < 0 || rect.top > root.innerHeight ? 'none' : '';
     if (layer) {
       const layerH = 220;
