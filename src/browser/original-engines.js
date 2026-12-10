@@ -114,11 +114,12 @@
     Object.assign(stageEl.style, { left: `${Math.max(0, rect.left)}px`, top: `${Math.max(0, perchTop - 84)}px`, width: `${width}px` });
     stageEl.style.display = width < 160 || rect.bottom < 0 || rect.top > root.innerHeight ? 'none' : '';
     if (layer) {
-      const layerH = 220;
-      const expand = 96;
-      const left = Math.max(0, rect.left - expand);
-      const layerW = Math.max(0, Math.min(rect.width + expand * 2, root.innerWidth - left));
-      const top = Math.max(0, Math.min(root.innerHeight - layerH, rect.bottom - layerH + 26));
+      const layerH = 240;
+      const aside = doc.querySelector?.('aside.app-shell-left-panel') || doc.querySelector?.('aside');
+      const asideR = aside?.getBoundingClientRect?.();
+      const left = asideR && asideR.width > 0 && asideR.right < root.innerWidth - 200 ? Math.round(asideR.right) : 0;
+      const layerW = Math.max(0, root.innerWidth - left);
+      const top = Math.max(0, root.innerHeight - layerH);
       Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${layerW}px`, height: `${layerH}px` });
       const nextCols = Math.max(1, Math.floor(layerW / ripple.RIPPLE.cellWidth));
       const nextRows = Math.max(1, Math.floor(layerH / ripple.RIPPLE.cellHeight));
@@ -331,7 +332,7 @@
   style.textContent = `
     .codex-prism-original-stage{pointer-events:none!important;z-index:50!important}
     .codex-prism-original-ripple,.ag-cs-conv-aura-host,.ag-cs-prism-rim-cv{pointer-events:none!important}
-    .codex-prism-original-ripple{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(92% 96% at 50% 92%, #000 42%, rgba(0,0,0,.62) 72%, transparent 100%);mask-image:radial-gradient(92% 96% at 50% 92%, #000 42%, rgba(0,0,0,.62) 72%, transparent 100%)}
+    .codex-prism-original-ripple{mix-blend-mode:screen;-webkit-mask-image:linear-gradient(to top, #000 0%, rgba(0,0,0,.92) 40%, rgba(0,0,0,.38) 74%, transparent 100%);mask-image:linear-gradient(to top, #000 0%, rgba(0,0,0,.92) 40%, rgba(0,0,0,.38) 74%, transparent 100%)}
     html[data-ag-cs-theme="light"] .codex-prism-original-ripple{mix-blend-mode:normal}
     .ag-cs-conv-aura-host{z-index:2!important;mix-blend-mode:screen}
     html[data-ag-cs-theme="light"] .ag-cs-conv-aura-host{mix-blend-mode:normal}

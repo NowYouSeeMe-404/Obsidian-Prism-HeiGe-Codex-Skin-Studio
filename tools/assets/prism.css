@@ -184,6 +184,11 @@ html[data-cpv="fanren"] #root,html[data-cpv="fanren"] main,html[data-cpv="fanren
  background-color:transparent!important;
  background-image:none!important;
 }
+html[data-cpv] [class*="footer-"]::before,html[data-cpv] [class*="shiftWithTranscript"]::before{
+ background:none!important;
+ background-image:none!important;
+ opacity:0!important;
+}
 html[data-cpv="fanren"] .app-shell-left-panel{
  background:linear-gradient(175deg,rgba(14,29,25,.80),rgba(11,22,19,.84))!important;
  backdrop-filter:blur(18px) saturate(125%);
