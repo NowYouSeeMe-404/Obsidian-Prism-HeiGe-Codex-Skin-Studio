@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "fanren-hanli-4k",
+  "name": "凡人修仙传 · 韩立青竹剑 4K",
+  "hero": "hero.jpg",
+  "colors": {
+    "accent": "#c8ac61",
+    "secondary": "#79a995",
+    "surface": "#172824",
+    "text": "#f0ecd9"
+  },
+  "copy": null,
+  "appearance": "dark",
+  "previewFocus": {
+    "x": 50,
+    "y": 32
+  }
+}
