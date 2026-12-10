@@ -58,10 +58,11 @@
     stopFrame(); call('ripple-dispose', () => { field?.dispose?.(); horizon?.dispose?.(); });
     field = horizon = waves = null; layer?.remove(); layer = null;
   };
-  const palette = () => ({ dark: dark(), ink: dark() ? [146,148,156] : [104,114,134],
-    wave: dark() ? [214,218,228] : [37,99,235], fontFamily: 'ui-monospace, Consolas, monospace',
-    spectrum: cfg.accent || 'default', ambientIntensity: intensity() * 1.4, alphaScale: intensity() * 1.5, prismStrength: intensity() * 1.4 });
-  const horizonPalette = () => ({ dark: dark(), strength: intensity() * .8, spectrum: cfg.accent || 'default', ambientIntensity: intensity() * 1.4 });
+  const palette = () => ({ dark: dark(), ink: dark() ? [168,186,214] : [104,114,134],
+    wave: dark() ? [226,236,255] : [37,99,235], fontFamily: 'ui-monospace, Consolas, monospace',
+    spectrum: cfg.accent || 'default', ambientIntensity: intensity() * 1.65, alphaScale: intensity() * 1.65, prismStrength: intensity() * 1.85 });
+  const horizonPalette = () => ({ dark: dark(), strength: Math.min(1.15, intensity() * 1.15), spectrum: cfg.accent || 'default',
+    ambientIntensity: intensity() * 1.65, prism: 0.78, reach: 0.68, speed: 1.15, continuous: ambientBreathing() });
   const draw = (now) => {
     frame = 0;
     if (disposed || !layer || doc.hidden || reduced() || !glowOn()) return;
@@ -105,14 +106,19 @@
     Object.assign(stageEl.style, { left: `${Math.max(0, rect.left)}px`, top: `${Math.max(0, rect.top - 84)}px`, width: `${width}px` });
     stageEl.style.display = width < 160 || rect.bottom < 0 || rect.top > root.innerHeight ? 'none' : '';
     if (layer) {
-      Object.assign(layer.style, { left: `${Math.max(0, rect.left)}px`, top: `${Math.max(0, rect.top - 160)}px`, width: `${width}px` });
-      const nextCols = Math.max(1, Math.floor(width / ripple.RIPPLE.cellWidth));
-      const nextRows = Math.max(1, Math.floor(160 / ripple.RIPPLE.cellHeight));
+      const layerH = 220;
+      const expand = 96;
+      const left = Math.max(0, rect.left - expand);
+      const layerW = Math.max(0, Math.min(rect.width + expand * 2, root.innerWidth - left));
+      const top = Math.max(0, Math.min(root.innerHeight - layerH, rect.bottom - layerH + 26));
+      Object.assign(layer.style, { left: `${left}px`, top: `${top}px`, width: `${layerW}px`, height: `${layerH}px` });
+      const nextCols = Math.max(1, Math.floor(layerW / ripple.RIPPLE.cellWidth));
+      const nextRows = Math.max(1, Math.floor(layerH / ripple.RIPPLE.cellHeight));
       if (nextCols !== cols || nextRows !== rows) {
         cols = nextCols; rows = nextRows; waves = ripple.createWaveField(cols, rows);
         field?.resize(cols, rows, waves, Math.min(1.5, root.devicePixelRatio || 1));
       }
-      horizon?.resize(width, 160, Math.min(1.5, root.devicePixelRatio || 1));
+      horizon?.resize(layerW, layerH, Math.min(1.5, root.devicePixelRatio || 1));
       wake();
     }
     rim?.invalidateMetrics?.();
@@ -121,15 +127,17 @@
     if (!ripple?.createGlyphField || !glowOn() || reduced() || !composer) return;
     layer = doc.createElement('div'); layer.className = 'codex-prism-original-ripple'; layer.setAttribute('data-codex-prism-owned', 'ripple');
     layer.setAttribute('aria-hidden', 'true');
-    layer.style.cssText = 'position:fixed;height:160px;pointer-events:none;z-index:48;overflow:hidden';
+    layer.style.cssText = 'position:fixed;height:220px;pointer-events:none;z-index:4;overflow:hidden';
     const glyph = doc.createElement('canvas'), glow = doc.createElement('canvas');
     for (const canvas of [glow, glyph]) { canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'; layer.appendChild(canvas); }
     doc.body.appendChild(layer);
-    cols = Math.max(1, Math.floor(composer.getBoundingClientRect().width / ripple.RIPPLE.cellWidth));
-    rows = Math.max(1, Math.floor(160 / ripple.RIPPLE.cellHeight));
+    const cr = composer.getBoundingClientRect();
+    const initW = Math.min(root.innerWidth, cr.width + 192);
+    cols = Math.max(1, Math.floor(initW / ripple.RIPPLE.cellWidth));
+    rows = Math.max(1, Math.floor(220 / ripple.RIPPLE.cellHeight));
     waves = ripple.createWaveField(cols, rows);
     field = ripple.createGlyphField(glyph, cols, rows, waves, {});
-    horizon = ripple.mountBrandHorizonGlow(glow, { width: composer.getBoundingClientRect().width, height: 160, dpr: Math.min(1.5, root.devicePixelRatio || 1) });
+    horizon = ripple.mountBrandHorizonGlow(glow, { width: initW, height: 220, dpr: Math.min(1.5, root.devicePixelRatio || 1) });
     syncBounds(); wake();
   };
   const findMain = () => doc.querySelector?.('main') || doc.querySelectorAll?.('main')?.[0] || null;
@@ -273,6 +281,20 @@
       });
       listen(root, 'pointermove', (event) => {
         rim?.onPointerMove?.(event);
+        if (stageEl && typeof doc.elementsFromPoint === 'function') {
+          const dragging = !!stageEl.querySelector?.('.ag-v2-mascot-actor[data-dragging="1"]');
+          if (!dragging) {
+            const sr = stageEl.getBoundingClientRect();
+            const inStage = sr.width > 0 && sr.height > 0 && event.clientX >= sr.left && event.clientX <= sr.right && event.clientY >= sr.top && event.clientY <= sr.bottom;
+            if (inStage) {
+              const stack = doc.elementsFromPoint(event.clientX, event.clientY);
+              const overInteractive = stack.some((el) => !el.closest?.('[data-codex-prism-owned]') && !!el.closest?.('button, a, [role="button"], summary, input, textarea, select, [tabindex]'));
+              setAttr(stageEl, 'data-prism-yield-click', overInteractive ? '1' : '0');
+            } else if (stageEl.getAttribute('data-prism-yield-click') === '1') {
+              setAttr(stageEl, 'data-prism-yield-click', '0');
+            }
+          }
+        }
         if (!waves || !layer || reduced() || !glowOn()) return;
         const now = Date.now();
         if (now - lastMoveWave < 55) return;
@@ -299,6 +321,13 @@
   };
   const style = doc.createElement('style'); style.setAttribute('data-codex-prism-owned', 'original-engines');
   style.textContent = `
+    .codex-prism-original-stage{pointer-events:none!important;z-index:50!important}
+    .codex-prism-original-ripple,.ag-cs-conv-aura-host,.ag-cs-prism-rim-cv{pointer-events:none!important}
+    .codex-prism-original-ripple{mix-blend-mode:screen;-webkit-mask-image:radial-gradient(92% 96% at 50% 92%, #000 42%, rgba(0,0,0,.62) 72%, transparent 100%);mask-image:radial-gradient(92% 96% at 50% 92%, #000 42%, rgba(0,0,0,.62) 72%, transparent 100%)}
+    html[data-ag-cs-theme="light"] .codex-prism-original-ripple{mix-blend-mode:normal}
+    .ag-cs-conv-aura-host{z-index:2!important;mix-blend-mode:screen}
+    html[data-ag-cs-theme="light"] .ag-cs-conv-aura-host{mix-blend-mode:normal}
+    .codex-prism-original-stage[data-prism-yield-click="1"] .ag-v2-mascot-actor,.codex-prism-original-stage[data-prism-yield-click="1"] .ag-v2-mascot-canvas{pointer-events:none!important}
     .codex-prism-original-stage .ag-v2-mascot-actor{position:absolute;inset:auto auto 0 0;width:96px;height:84px;pointer-events:auto;cursor:grab;touch-action:none;outline:0}
     .codex-prism-original-stage .ag-v2-mascot-actor[data-dragging="1"]{cursor:grabbing}
     .codex-prism-original-stage .ag-v2-mascot-canvas{position:relative;z-index:1;width:96px;height:84px;display:block;image-rendering:pixelated;pointer-events:none}

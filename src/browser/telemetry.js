@@ -8,7 +8,7 @@
   const make = (tag, text, parent) => { const el = doc.createElement(tag); if (text != null) el.textContent = text; parent?.appendChild(el); return el; };
   const on = (target, name, callback) => { target.addEventListener(name, callback); listeners.push(() => target.removeEventListener(name, callback)); };
   const style = make('style', `
-    .cp-telemetry-trigger{position:fixed;z-index:71;max-width:min(290px,70vw);height:26px;border:1px solid var(--cpv-border,#444);border-radius:8px;padding:0 9px;color:var(--cpv-muted,#aaa);background:var(--cpv-card,#17171b);font:11px ui-monospace,monospace;cursor:pointer;box-shadow:inset 0 1px 0 #ffffff0a}
+    .cp-telemetry-trigger{position:fixed;right:220px;bottom:20px;z-index:9998;max-width:min(240px,55vw);height:35px;border:1px solid var(--cpv-border,#8e89934d);border-radius:99px;padding:0 13px;color:var(--cpv-text,#f0ecd9);background:color-mix(in srgb,var(--cpv-card,#17171b) 92%,transparent);backdrop-filter:blur(12px);font:600 11px ui-monospace,monospace;cursor:pointer;box-shadow:inset 0 1px 0 #ffffff0a,0 4px 18px #0004}
     .cp-telemetry-panel{position:fixed;z-index:500;width:min(350px,calc(100vw - 24px));border:1px solid var(--cpv-border,#444);border-radius:16px;background:var(--cpv-card,#17171b);color:var(--cpv-text,#eee);padding:16px;box-shadow:0 18px 70px #0006;font:12px system-ui;box-sizing:border-box}
     .cp-telemetry-panel[hidden],.cp-telemetry-trigger[hidden]{display:none!important}.cp-telemetry-panel h3{font:600 13px system-ui;margin:0 0 12px}.cp-telemetry-panel .cp-telemetry-body{display:flex;gap:12px}.cp-telemetry-panel canvas{width:76px;height:174px;max-width:30%;flex:none;touch-action:none}.cp-telemetry-panel .cp-telemetry-values{flex:1;min-width:0}.cp-telemetry-panel p{margin:5px 0;line-height:1.5}.cp-telemetry-panel .cp-telemetry-quota-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.cp-telemetry-panel small{font-size:10px;color:var(--cpv-muted,#aaa)}.cp-telemetry-panel progress{width:100%;height:5px;accent-color:var(--cpv-accent,#669df6)}.cp-telemetry-panel button{font:inherit;border:1px solid var(--cpv-border,#444);border-radius:6px;color:inherit;background:transparent;padding:4px 7px;cursor:pointer}.cp-telemetry-panel .cp-telemetry-actions{display:flex;justify-content:space-between;margin-top:10px}.cp-telemetry-panel [role=status]{color:var(--cpv-muted,#aaa);font-size:10px}
   `, doc.head);
@@ -68,10 +68,9 @@
     const composer = host.getComposer?.(), r = composer?.getBoundingClientRect();
     trigger.hidden = cfg.telemetry === false || !r || r.width < 160 || r.top < 30 || r.top > root.innerHeight;
     if (!r) return;
-    const right = Math.max(12, root.innerWidth - r.right + 8);
-    trigger.style.right = `${right}px`; trigger.style.top = `${Math.max(4, r.top - 31)}px`;
-    panel.style.right = `${Math.min(right, Math.max(12, root.innerWidth - 365))}px`;
-    panel.style.bottom = `${Math.max(12, Math.min(root.innerHeight - 300, root.innerHeight - r.top + 8))}px`;
+    trigger.style.right = '220px'; trigger.style.bottom = '20px'; trigger.style.top = 'auto';
+    panel.style.right = '20px';
+    panel.style.bottom = '68px';
   }
   function quotaRow(key, name) {
     const value = telemetry.rateLimits?.[key], used = percent(value);

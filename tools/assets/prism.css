@@ -85,7 +85,7 @@ html[data-cpv] .text-default{color:var(--cpv-text)!important}
 
 /* Codex anchors observed on the live desktop: composer root and selected thread row. */
 html[data-cpv] [data-cpv-composer]{
- position:relative!important;border-radius:13px!important;
+ position:relative!important;overflow:visible!important;border-radius:13px!important;
  box-shadow:0 0 0 1px color-mix(in srgb,var(--cpv-accent) 35%,var(--cpv-border)),inset 0 1px 0 color-mix(in srgb,var(--cpv-text) 12%,transparent),0 12px 36px -24px #000a!important;
 }
 html[data-cpv] [data-cpv-composer]::before{
@@ -177,11 +177,12 @@ html[data-cpv="fanren"] body{
 }
 html[data-cpv="fanren"] body::before{
  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
- background-image:linear-gradient(125deg,rgba(10,22,19,.74),rgba(16,32,27,.42) 52%,rgba(10,20,18,.68)),var(--cpv-fanren-bg,none);
+ background-image:linear-gradient(155deg,rgba(10,22,19,.58),rgba(14,28,24,.28) 54%,rgba(10,24,21,.44)),var(--cpv-fanren-bg,none);
  background-size:cover;background-position:65% 32%;background-repeat:no-repeat;
 }
-html[data-cpv="fanren"] #root,html[data-cpv="fanren"] main,html[data-cpv="fanren"] [class*="bg-surface"]{
+html[data-cpv="fanren"] #root,html[data-cpv="fanren"] main,html[data-cpv="fanren"] [class*="bg-surface"],html[data-cpv="fanren"] [class*="seededFooterPadding"],html[data-cpv="fanren"] [class*="scrollColumn"]{
  background-color:transparent!important;
+ background-image:none!important;
 }
 html[data-cpv="fanren"] .app-shell-left-panel{
  background:linear-gradient(175deg,rgba(14,29,25,.80),rgba(11,22,19,.84))!important;
